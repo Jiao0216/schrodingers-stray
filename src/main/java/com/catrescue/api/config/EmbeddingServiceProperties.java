@@ -45,7 +45,9 @@ public class EmbeddingServiceProperties {
      * "dinov2-b-catcrop-v1"). Encoders put distances on different scales; versions without an entry (CLIP) use the
      * top-level distance-threshold / calibration-floor / calibration-ceiling above.
      */
-    private Map<String, EncoderThresholds> encoders = new HashMap<>(Map.of("dinov2", new EncoderThresholds(0.45, 0.30, 0.80)));
+    private Map<String, EncoderThresholds> encoders = new HashMap<>(Map.of(
+            "dinov2", new EncoderThresholds(0.45, 0.30, 0.80),
+            "dinov2ft", new EncoderThresholds(0.31, 0.20, 0.60)));
 
     /**
      * Send an auto-detected head crop ({@code POST /crop}) to the vision model as extra ear-tip evidence.

@@ -19,6 +19,13 @@ class EncoderThresholdsTest {
     }
 
     @Test
+    void finetunedDinov2IsNotConfusedWithPlainDinov2() {
+        EmbeddingServiceProperties props = new EmbeddingServiceProperties();
+        assertThat(props.thresholdsFor("dinov2ft-b-catcrop-v1").getDistanceThreshold()).isEqualTo(0.31);
+        assertThat(props.thresholdsFor("dinov2-b-catcrop-v1").getDistanceThreshold()).isEqualTo(0.45);
+    }
+
+    @Test
     void clipAndUnknownVersionsUseTopLevelSettings() {
         EmbeddingServiceProperties props = new EmbeddingServiceProperties();
         props.setDistanceThreshold(0.33);

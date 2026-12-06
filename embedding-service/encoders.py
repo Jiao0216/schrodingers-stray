@@ -1,13 +1,18 @@
-"""Image encoders for same-cat matching. Pick one with CAT_EMBEDDING_MODEL (dinov2 | clip).
+"""Image encoders for same-cat matching. Pick one with CAT_EMBEDDING_MODEL (dinov2 | dinov2ft | clip).
 
 DINOv2 is the default: on labelled photos (eval/baseline.py) it separated individual cats far better than CLIP,
 whose distances for same and different cats overlapped heavily. CLIP stays available as a fallback.
+
+dinov2ft is DINOv2 with its last blocks and a 256-d projection head fine-tuned on PetFinder cats
+(eval/reid/finetune.py). Its weights are not in git: put the checkpoint at models/dinov2-catreid-ft.pt or point
+CAT_FINETUNED_WEIGHTS at it.
 """
 
 from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -24,8 +29,11 @@ class EncoderSpec:
 
 SPECS = {
     "dinov2": EncoderSpec("dinov2", "facebook/dinov2-base", 768, "dinov2-b"),
+    "dinov2ft": EncoderSpec("dinov2ft", "facebook/dinov2-base+catreid-ft", 256, "dinov2ft-b"),
     "clip": EncoderSpec("clip", "clip-ViT-B-32", 512, "clip-b32"),
 }
+FINETUNED_WEIGHTS = os.environ.get("CAT_FINETUNED_WEIGHTS") or str(
+    Path(__file__).resolve().parent / "models" / "dinov2-catreid-ft.pt")
 
 EMBEDDING_MODEL = os.environ.get("CAT_EMBEDDING_MODEL", "dinov2").strip().lower()
 if EMBEDDING_MODEL not in SPECS:
@@ -65,5 +73,36 @@ class Dinov2Encoder:
         return self._model(pixel_values=pixels).pooler_output[0].float().numpy()  # CLS token
 
 
-def load() -> ClipEncoder | Dinov2Encoder:
-    return Dinov2Encoder() if EMBEDDING_MODEL == "dinov2" else ClipEncoder()
+class Dinov2FinetunedEncoder:
+    """DINOv2-base with the fine-tuned last blocks, final norm and projection head from eval/reid/finetune.py."""
+
+    def __init__(self) -> None:
+        from torch import nn
+        from transformers import AutoImageProcessor, AutoModel
+
+        ckpt = torch.load(FINETUNED_WEIGHTS, map_location="cpu", weights_only=False)
+        self._processor = AutoImageProcessor.from_pretrained(ckpt["model_id"])
+        self._model = AutoModel.from_pretrained(ckpt["model_id"]).eval()
+        self._head = nn.Sequential(nn.Linear(self._model.config.hidden_size, ckpt["hidden"]), nn.GELU(),
+                                   nn.Dropout(0.1), nn.Linear(ckpt["hidden"], ckpt["dim"])).eval()
+        state = ckpt["trained_state"]
+        backbone = {k.removeprefix("backbone."): v for k, v in state.items() if k.startswith("backbone.")}
+        head = {k.removeprefix("head.net."): v for k, v in state.items() if k.startswith("head.net.")}
+        missing = set(backbone) - set(self._model.state_dict())
+        if missing or not head:
+            raise RuntimeError(f"{FINETUNED_WEIGHTS} does not match {ckpt['model_id']}: {sorted(missing)[:3]}")
+        self._model.load_state_dict(backbone, strict=False)
+        self._head.load_state_dict(head)
+
+    @torch.no_grad()
+    def encode(self, image: Image.Image) -> np.ndarray:
+        # Training read square crops saved at 288 px (eval/reid/crop.py); resize the same way before the processor.
+        pixels = self._processor(images=square(image).resize((288, 288)), return_tensors="pt")["pixel_values"]
+        z = self._head(self._model(pixel_values=pixels).pooler_output)
+        return torch.nn.functional.normalize(z, dim=1)[0].float().numpy()
+
+
+def load() -> ClipEncoder | Dinov2Encoder | Dinov2FinetunedEncoder:
+    if EMBEDDING_MODEL == "dinov2":
+        return Dinov2Encoder()
+    return Dinov2FinetunedEncoder() if EMBEDDING_MODEL == "dinov2ft" else ClipEncoder()
