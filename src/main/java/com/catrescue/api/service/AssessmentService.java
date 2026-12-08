@@ -48,8 +48,10 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -309,9 +311,25 @@ public class AssessmentService {
     }
 
     public List<AssessmentListItemDto> listCommunityAssessments() {
-        return repository.findTop500ByCreatedAtDesc().stream()
-                .map(this::toListItem)
+        List<Assessment> rows = repository.findTop500ByCreatedAtDesc();
+        Map<Long, Long> catBySighting = catIdsBySighting(rows);
+        return rows.stream()
+                .map(a -> toListItem(a, a.trackingSightingId() == null ? null : catBySighting.get(a.trackingSightingId())))
                 .toList();
+    }
+
+    /** Confirmed cat of each record's tracking sighting (pending sightings have no cat yet), in one query. */
+    private Map<Long, Long> catIdsBySighting(List<Assessment> rows) {
+        List<Long> ids = rows.stream().map(Assessment::trackingSightingId).filter(java.util.Objects::nonNull).distinct().toList();
+        Map<Long, Long> out = new HashMap<>();
+        if (!ids.isEmpty()) {
+            sightingJpaRepository.findAllById(ids).forEach(s -> {
+                if (s.getCatId() != null) {
+                    out.put(s.getId(), s.getCatId());
+                }
+            });
+        }
+        return out;
     }
 
     /** All persisted assessments, newest first (for {@code GET /api/v1/assessments}). */
@@ -518,7 +536,7 @@ public class AssessmentService {
         );
     }
 
-    private AssessmentListItemDto toListItem(Assessment a) {
+    private AssessmentListItemDto toListItem(Assessment a, Long catId) {
         UUID clusterKey = a.identityClusterId() != null ? a.identityClusterId() : a.id();
         long clusterSize = repository.countByIdentityClusterId(clusterKey);
         if (clusterSize <= 0) {
@@ -550,7 +568,8 @@ public class AssessmentService {
                 sameCatBadge,
                 needsHelp,
                 healthy,
-                tnrVerified
+                tnrVerified,
+                catId
         );
     }
 

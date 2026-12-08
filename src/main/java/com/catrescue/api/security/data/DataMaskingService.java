@@ -107,8 +107,24 @@ public class DataMaskingService {
                 false,
                 x.needsHelpCategory(),
                 x.healthyCategory(),
-                x.tnrVerifiedCategory()
+                x.tnrVerifiedCategory(),
+                x.catId()
         );
+    }
+
+    /** Public visitors see shortened addresses, as on the community list. */
+    public List<com.catrescue.api.tracking.dto.UniqueCatDto> maskUniqueCats(
+            List<com.catrescue.api.tracking.dto.UniqueCatDto> in, DataAccessTier tier) {
+        if (tier != DataAccessTier.PUBLIC) {
+            return in;
+        }
+        return in.stream().map(c -> new com.catrescue.api.tracking.dto.UniqueCatDto(
+                c.key(), c.catId(), c.sterilization(), truncateAddress(c.addressText()), c.imageUrl(),
+                c.recordCount(), c.firstSeenAt(), c.lastSeenAt(),
+                c.records().stream().map(r -> new com.catrescue.api.tracking.dto.UniqueCatRecordDto(
+                        r.assessmentId(), r.imageUrl(), truncateAddress(r.addressText()), r.sterilization(),
+                        r.createdAt())).toList()
+        )).toList();
     }
 
     public CatLastSeenResponse maskLastSeen(CatLastSeenResponse r, DataAccessTier tier) {

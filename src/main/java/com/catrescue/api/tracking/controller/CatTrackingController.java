@@ -12,7 +12,10 @@ import com.catrescue.api.tracking.dto.CatProfileResponse;
 import com.catrescue.api.tracking.dto.HeatmapPointDto;
 import com.catrescue.api.tracking.dto.HeatmapSampleResponse;
 import com.catrescue.api.tracking.dto.HeatmapSightingResponse;
+import com.catrescue.api.tracking.dto.CatMergeRequest;
+import com.catrescue.api.tracking.dto.UniqueCatDto;
 import com.catrescue.api.tracking.service.CatDeletionService;
+import com.catrescue.api.tracking.service.CatIdentityService;
 import com.catrescue.api.tracking.service.CatHeatmapService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
@@ -20,6 +23,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -41,19 +46,34 @@ public class CatTrackingController {
     private final DataMaskingService dataMaskingService;
     private final AssessmentService assessmentService;
     private final CatDeletionService catDeletionService;
+    private final CatIdentityService catIdentityService;
 
     public CatTrackingController(
             CatHeatmapService catHeatmapService,
             DataAccessResolver dataAccessResolver,
             DataMaskingService dataMaskingService,
             AssessmentService assessmentService,
-            CatDeletionService catDeletionService
+            CatDeletionService catDeletionService,
+            CatIdentityService catIdentityService
     ) {
         this.catHeatmapService = catHeatmapService;
         this.dataAccessResolver = dataAccessResolver;
         this.dataMaskingService = dataMaskingService;
         this.assessmentService = assessmentService;
         this.catDeletionService = catDeletionService;
+        this.catIdentityService = catIdentityService;
+    }
+
+    /** Individual cats: community records grouped by automatic photo matching and by manual merges. */
+    @GetMapping
+    public List<UniqueCatDto> uniqueCats(HttpServletRequest request) {
+        return dataMaskingService.maskUniqueCats(catIdentityService.uniqueCats(), dataAccessResolver.resolve(request));
+    }
+
+    /** A person says these community records show the same cat: merge the cats they belong to into one. */
+    @PostMapping("/merge")
+    public Map<String, Object> merge(@RequestBody CatMergeRequest body) {
+        return catIdentityService.merge(body == null ? null : body.assessmentIds());
     }
 
     /**
