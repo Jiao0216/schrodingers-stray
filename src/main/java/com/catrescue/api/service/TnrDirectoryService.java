@@ -24,8 +24,8 @@ public class TnrDirectoryService {
                     "San Jose",
                     "2750 Monterey Rd, San Jose, CA 95111",
                     "+1-408-794-7297",
-                    37.3382,
-                    -121.8863,
+                    37.2944,
+                    -121.8504,
                     "https://www.sanjoseca.gov/your-government/departments/animal-care-services"
             ),
             new TnrLocation(
@@ -35,8 +35,8 @@ public class TnrDirectoryService {
                     "Milpitas",
                     "901 Ames Ave, Milpitas, CA 95035",
                     "+1-408-262-2133",
-                    37.4283,
-                    -121.9067,
+                    37.4217,
+                    -121.8876,
                     "https://www.hssv.org/"
             ),
             new TnrLocation(
@@ -52,8 +52,10 @@ public class TnrDirectoryService {
             )
     );
 
+    /** Entries beyond {@link RescueDirectoryService#CURATED_MAX_KM} are dropped: no San Jose TNR programs for other cities. */
     public List<TnrLocation> nearest(double lat, double lng, int limit) {
         return ENTRIES.stream()
+                .filter(e -> GeoUtils.haversineKm(lat, lng, e.latitude(), e.longitude()) <= RescueDirectoryService.CURATED_MAX_KM)
                 .sorted(Comparator.comparingDouble(e -> GeoUtils.haversineKm(lat, lng, e.latitude(), e.longitude())))
                 .limit(limit)
                 .toList();
