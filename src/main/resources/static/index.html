@@ -3538,7 +3538,7 @@
         requestUrl.searchParams.set("_ts", String(Date.now()));
         const r = await fetch(requestUrl.toString(), {
           cache: "no-store",
-          credentials: "omit",
+          credentials: "same-origin",
           mode: "cors",
           headers: mergeDataHeaders({ Accept: "application/json" })
         });
@@ -3977,7 +3977,7 @@
     for (const p of paths) {
       const u = new URL(apiFetchUrl(p));
       u.searchParams.set("_ts", String(Date.now()));
-      const r = await fetch(u.toString(), { method: "POST", cache: "no-store", credentials: "omit", mode: "cors" });
+      const r = await fetch(u.toString(), { method: "POST", cache: "no-store", credentials: "same-origin", mode: "cors" });
       const txt = await r.text();
       if (!r.ok) {
         lastErr = "HTTP " + r.status;
@@ -4441,7 +4441,7 @@
         }
         const r = await fetch(u.toString(), {
           cache: "no-store",
-          credentials: "omit",
+          credentials: "same-origin",
           mode: "cors",
           headers: mergeDataHeaders({ Accept: "application/json" })
         });
@@ -4473,7 +4473,7 @@
         u.searchParams.set("_ts", String(Date.now()));
         const r = await fetch(u.toString(), {
           cache: "no-store",
-          credentials: "omit",
+          credentials: "same-origin",
           mode: "cors",
           headers: mergeDataHeaders({ Accept: "application/json" })
         });
@@ -4552,7 +4552,7 @@
           method: "POST",
           headers: mergeAuthHeaders({ "Content-Type": "application/json", Accept: "application/json" }),
           body: body,
-          credentials: "omit",
+          credentials: "same-origin",
           mode: "cors"
         });
         const txt = await r.text();
@@ -4614,7 +4614,7 @@
       u.searchParams.set("_ts", String(Date.now()));
       const r = await fetch(u.toString(), {
         cache: "no-store",
-        credentials: "omit",
+        credentials: "same-origin",
         mode: "cors",
         headers: mergeDataHeaders({ Accept: "application/json" })
       });
@@ -4881,7 +4881,7 @@
         requestUrl.searchParams.set("_ts", String(Date.now()));
         const r = await fetch(requestUrl.toString(), {
           cache: "no-store",
-          credentials: "omit",
+          credentials: "same-origin",
           mode: "cors",
           headers: mergeDataHeaders({ Accept: "application/json" })
         });
@@ -5004,7 +5004,7 @@
       const r = await fetch(apiFetchUrl("/api/v1/cats/merge"), {
         method: "POST",
         cache: "no-store",
-        credentials: "omit",
+        credentials: "same-origin",
         mode: "cors",
         headers: mergeDataHeaders({ Accept: "application/json", "Content-Type": "application/json" }),
         body: JSON.stringify({ assessmentIds: ids })
@@ -5210,7 +5210,7 @@
     try {
       const meResp = await fetch(apiFetchUrl("/api/v1/volunteers/me"), {
         cache: "no-store",
-        credentials: "omit",
+        credentials: "same-origin",
         mode: "cors",
         headers: mergeAuthHeaders({ Accept: "application/json" })
       });
@@ -5509,7 +5509,7 @@
           method: "PATCH",
           headers: mergeAuthHeaders({ "Content-Type": "application/json", Accept: "application/json" }),
           body: JSON.stringify({ serviceLatitude: lat, serviceLongitude: lng }),
-          credentials: "omit",
+          credentials: "same-origin",
           mode: "cors"
         });
         if (r.ok) {
@@ -5637,7 +5637,7 @@
         method: "PATCH",
         headers: mergeAuthHeaders({ "Content-Type": "application/json", Accept: "application/json" }),
         body: JSON.stringify({ serviceLatitude: lat, serviceLongitude: lng, notifyNearbyEnabled: true }),
-        credentials: "omit",
+        credentials: "same-origin",
         mode: "cors"
       });
       try { localStorage.setItem(VOLUNTEER_LOCATION_PUSH_KEY, "1"); } catch (_e) {}
@@ -5683,7 +5683,7 @@
       u.searchParams.set("_ts", String(Date.now()));
       const r = await fetch(u.toString(), {
         cache: "no-store",
-        credentials: "omit",
+        credentials: "same-origin",
         mode: "cors",
         headers: mergeAuthHeaders({ Accept: "application/json" })
       });
@@ -5755,7 +5755,7 @@
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify(body),
-        credentials: "omit",
+        credentials: "same-origin",
         mode: "cors"
       });
       const txt = await r.text();
@@ -5801,7 +5801,7 @@
     try {
       const r = await fetch(apiFetchUrl("/api/v1/volunteers/profile?userId=" + encodeURIComponent(uid)), {
         cache: "no-store",
-        credentials: "omit",
+        credentials: "same-origin",
         mode: "cors",
         headers: mergeAuthHeaders({ Accept: "application/json" })
       });
@@ -5836,7 +5836,7 @@
       await ensureVolunteerServiceCoordinates(uid);
       const r = await fetch(apiFetchUrl("/api/v1/volunteers/me/nearby-help-cats?userId=" + encodeURIComponent(uid)), {
         cache: "no-store",
-        credentials: "omit",
+        credentials: "same-origin",
         mode: "cors",
         headers: mergeAuthHeaders(mergeDataHeaders({ Accept: "application/json" }))
       });
@@ -5890,7 +5890,7 @@
     try {
       const r = await fetch(apiFetchUrl("/api/v1/volunteers/notifications?userId=" + encodeURIComponent(uid)), {
         cache: "no-store",
-        credentials: "omit",
+        credentials: "same-origin",
         mode: "cors",
         headers: mergeAuthHeaders({ Accept: "application/json" })
       });
@@ -5946,7 +5946,7 @@
     try {
       const r = await fetch(apiFetchUrl("/api/v1/volunteers/leaderboard?limit=30"), {
         cache: "no-store",
-        credentials: "omit",
+        credentials: "same-origin",
         mode: "cors",
         headers: mergeAuthHeaders({ Accept: "application/json" })
       });
@@ -5995,7 +5995,7 @@
     try {
       const r = await fetch(apiFetchUrl("/api/v1/volunteers/me/badges?userId=" + encodeURIComponent(uid)), {
         cache: "no-store",
-        credentials: "omit",
+        credentials: "same-origin",
         mode: "cors",
         headers: mergeAuthHeaders({ Accept: "application/json" })
       });
@@ -6045,7 +6045,7 @@
     try {
       const r = await fetch(apiFetchUrl("/api/v1/volunteers/me/rescue-records?userId=" + encodeURIComponent(uid) + "&page=0&size=15"), {
         cache: "no-store",
-        credentials: "omit",
+        credentials: "same-origin",
         mode: "cors",
         headers: mergeAuthHeaders({ Accept: "application/json" })
       });
@@ -6095,7 +6095,7 @@
     try {
       const r = await fetch(apiFetchUrl("/api/v1/volunteers/me/saved-cats?userId=" + encodeURIComponent(uid)), {
         cache: "no-store",
-        credentials: "omit",
+        credentials: "same-origin",
         mode: "cors",
         headers: mergeAuthHeaders({ Accept: "application/json" })
       });
@@ -6165,7 +6165,7 @@
                 {
                   method: "DELETE",
                   cache: "no-store",
-                  credentials: "omit",
+                  credentials: "same-origin",
                   mode: "cors",
                   headers: mergeAuthHeaders({ Accept: "application/json" })
                 }
@@ -6208,7 +6208,7 @@
         method: "POST",
         headers: mergeAuthHeaders({ "Content-Type": "application/json", Accept: "application/json" }),
         body: JSON.stringify({ latitude: lat, longitude: lng }),
-        credentials: "omit",
+        credentials: "same-origin",
         mode: "cors"
       });
       const txt = await r.text();
@@ -6269,7 +6269,7 @@
     let url = apiFetchUrl("/api/v1/volunteers/share/cat-story?catId=" + encodeURIComponent(catRaw));
     if (uid) url += "&userId=" + encodeURIComponent(uid);
     try {
-      const r = await fetch(url, { cache: "no-store", credentials: "omit", mode: "cors" });
+      const r = await fetch(url, { cache: "no-store", credentials: "same-origin", mode: "cors" });
       const txt = await r.text();
       if (!r.ok) {
         if (out) out.textContent = t("volunteerShareLoadErr");
