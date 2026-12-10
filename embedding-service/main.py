@@ -27,7 +27,7 @@ EXPECTED_DIM = encoders.SPEC.dim
 # Crop to the detected cat before embedding so background does not dominate the vector.
 CROP_ENABLED = os.environ.get("CAT_CROP_ENABLED", "true").strip().lower() not in ("0", "false", "no")
 # Vectors from different pipelines are not comparable; queries only match the current version.
-EMBEDDING_VERSION = f"{encoders.SPEC.version_prefix}-{'catcrop' if CROP_ENABLED else 'full'}-v1"
+EMBEDDING_VERSION = f"{encoders.SPEC.version_prefix}-{'catcrop' if CROP_ENABLED else 'full'}-v{encoders.SPEC.revision}"
 
 model: encoders.ClipEncoder | encoders.Dinov2Encoder | None = None
 

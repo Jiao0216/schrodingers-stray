@@ -25,11 +25,14 @@ class EncoderSpec:
     model_id: str
     dim: int
     version_prefix: str
+    # Bump when the pipeline changes so old vectors (queried by embedding_version) are never mixed with new ones.
+    revision: int = 1
 
 
 SPECS = {
     "dinov2": EncoderSpec("dinov2", "facebook/dinov2-base", 768, "dinov2-b"),
-    "dinov2ft": EncoderSpec("dinov2ft", "facebook/dinov2-base+catreid-ft", 256, "dinov2ft-b"),
+    # v2: the pooled vector is L2-normalised before the head, as in training (v1 skipped it).
+    "dinov2ft": EncoderSpec("dinov2ft", "facebook/dinov2-base+catreid-ft", 256, "dinov2ft-b", revision=2),
     "clip": EncoderSpec("clip", "clip-ViT-B-32", 512, "clip-b32"),
 }
 FINETUNED_WEIGHTS = os.environ.get("CAT_FINETUNED_WEIGHTS") or str(
@@ -98,7 +101,10 @@ class Dinov2FinetunedEncoder:
     def encode(self, image: Image.Image) -> np.ndarray:
         # Training read square crops saved at 288 px (eval/reid/crop.py); resize the same way before the processor.
         pixels = self._processor(images=square(image).resize((288, 288)), return_tensors="pt")["pixel_values"]
-        z = self._head(self._model(pixel_values=pixels).pooler_output)
+        # Training normalises DINOv2's pooled vector before the head (eval/reid/finetune.py, CatEncoder.cls);
+        # the head is not scale-invariant, so skipping it gives vectors the 0.31 threshold was never set on.
+        cls = torch.nn.functional.normalize(self._model(pixel_values=pixels).pooler_output, dim=1)
+        z = self._head(cls)
         return torch.nn.functional.normalize(z, dim=1)[0].float().numpy()
 
 
