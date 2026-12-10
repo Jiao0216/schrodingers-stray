@@ -2837,7 +2837,7 @@
       earClipBannerUserTipped: "已按表单标记为剪耳：右侧「是否已绝育」以「是」为准。",
       aiDeepAnalysisTitle: "🤖 AI 站长对话",
       aiDeepAnalysisCta: "🤖 开始 AI 站长对话",
-      aiDeepAnalysisCtaHint: "分析完成后自动连接站长流式对话（本地 :8000），可在下方输入框继续提问。",
+      aiDeepAnalysisCtaHint: "分析完成后自动连接站长流式对话，可在下方输入框继续提问。",
       aiDeepAnalysisStreaming: "站长正在输入…",
       pythonLoading: "正在请求 Python Agent…",
       pythonErr: "Python Agent 请求失败：",
@@ -3333,7 +3333,7 @@
       earClipBannerUserTipped: "Ear clip set to tipped — the right panel shows “Yes” for sterilized.",
       aiDeepAnalysisTitle: "🤖 Station lead chat",
       aiDeepAnalysisCta: "🤖 Start station-lead chat",
-      aiDeepAnalysisCtaHint: "After analysis, the station-lead chat starts automatically (local :8000). Continue in the input below.",
+      aiDeepAnalysisCtaHint: "After analysis, the station-lead chat starts automatically. Continue in the input below.",
       aiDeepAnalysisStreaming: "Station lead is typing…",
       pythonLoading: "Calling Python agent…",
       pythonErr: "Python agent request failed: ",
@@ -6735,7 +6735,8 @@
     return "";
   }
 
-  function pythonAgentBaseUrl() {
+  /** An explicitly configured cat-agent address (window or localStorage), or "" to go through this site's backend. */
+  function pythonAgentDirectBase() {
     if (typeof window.__CATGUARDIAN_PYTHON_AGENT_BASE__ === "string" && window.__CATGUARDIAN_PYTHON_AGENT_BASE__.trim()) {
       return window.__CATGUARDIAN_PYTHON_AGENT_BASE__.trim().replace(/\/+$/, "");
     }
@@ -6745,11 +6746,19 @@
         return ls.trim().replace(/\/+$/, "");
       }
     } catch (_e) { /* ignore */ }
-    return "http://127.0.0.1:8000";
+    return "";
   }
 
+  // By default the page goes through the backend's agent proxy: cat-agent listens on 127.0.0.1, which on a visitor's
+  // computer is their own machine.
   function pythonAgentStreamUrl() {
-    return pythonAgentBaseUrl() + "/api/ai/chat-stream";
+    const direct = pythonAgentDirectBase();
+    return direct ? direct + "/api/ai/chat-stream" : apiFetchUrl("/api/v1/agent/chat-stream");
+  }
+
+  function pythonAgentNearbyUrl() {
+    const direct = pythonAgentDirectBase();
+    return direct ? direct + "/v1/resources/nearby" : apiFetchUrl("/api/v1/agent/resources/nearby");
   }
 
   /**
@@ -7244,7 +7253,7 @@
 
   async function pythonAgentFetchNearbyResourcesText(loc, needTnr, needVet) {
     const geo = readGeoForPythonAgent();
-    const r = await fetch(pythonAgentBaseUrl() + "/v1/resources/nearby", {
+    const r = await fetch(pythonAgentNearbyUrl(), {
       method: "POST",
       mode: "cors",
       headers: { "Content-Type": "application/json" },
