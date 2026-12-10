@@ -2279,6 +2279,35 @@
   const STORAGE_ADMIN_DATA_TOKEN = "catguardian_admin_data_token";
   const STORAGE_B_DATA_TOKEN = "catguardian_b_data_token";
 
+  // Owner link: #b_token=… or #admin_token=… saves that data token in this browser, then drops it from the address bar.
+  // The fragment never reaches the server or a tunnel, and survives the access_key sign-in redirect, so one link
+  // both signs in and enables merging, on whatever address the site has today.
+  (function saveDataTokensFromHash() {
+    const raw = (window.location.hash || "").replace(/^#/, "");
+    if (!raw) return;
+    let params;
+    try {
+      params = new URLSearchParams(raw);
+    } catch (_e) {
+      return;
+    }
+    let found = false;
+    [["b_token", STORAGE_B_DATA_TOKEN], ["admin_token", STORAGE_ADMIN_DATA_TOKEN]].forEach(([key, storageKey]) => {
+      if (!params.has(key)) return;
+      const v = (params.get(key) || "").trim();
+      try {
+        if (v) localStorage.setItem(storageKey, v);
+      } catch (_e) { /* storage blocked: the token only lasts for this visit */ }
+      params.delete(key);
+      found = true;
+    });
+    if (!found) return;
+    const rest = params.toString();
+    try {
+      history.replaceState(history.state, "", window.location.pathname + window.location.search + (rest ? "#" + rest : ""));
+    } catch (_e) { /* ignore */ }
+  })();
+
   function dataAccessHeaders() {
     const h = {};
     try {
