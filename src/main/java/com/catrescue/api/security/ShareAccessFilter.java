@@ -6,6 +6,8 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpHeaders;
@@ -32,6 +34,8 @@ import java.util.Locale;
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 20)
 public class ShareAccessFilter extends OncePerRequestFilter {
+
+    private static final Logger log = LoggerFactory.getLogger(ShareAccessFilter.class);
 
     private final ShareAccessProperties props;
 
@@ -113,6 +117,10 @@ public class ShareAccessFilter extends OncePerRequestFilter {
         }
 
         if (api) {
+            log.info("Share gate refused {} {} host={} origin={} referer={} cookies={} remote={} forwarded={}",
+                    request.getMethod(), path, request.getHeader("Host"), request.getHeader("Origin"),
+                    request.getHeader("Referer"), cookieNames(request), request.getRemoteAddr(),
+                    request.getHeader("X-Forwarded-For") != null || request.getHeader("Cf-Connecting-Ip") != null);
             response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
             response.setContentType("application/json; charset=UTF-8");
             response.getWriter().write("{\"success\":false,\"error\":\"Access password required. Reload the page and sign in.\"}");
@@ -154,6 +162,19 @@ public class ShareAccessFilter extends OncePerRequestFilter {
                 </html>
                 """;
         response.getWriter().write(html.replace("__ACTION__", action));
+    }
+
+    /** Cookie names only (never values), for the refusal log. */
+    private static String cookieNames(HttpServletRequest request) {
+        Cookie[] cookies = request.getCookies();
+        if (cookies == null || cookies.length == 0) {
+            return "none";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (Cookie c : cookies) {
+            sb.append(sb.length() == 0 ? "" : ",").append(c.getName());
+        }
+        return sb.toString();
     }
 
     private static String readCookie(HttpServletRequest request, String cookieName) {
