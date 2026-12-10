@@ -2752,6 +2752,7 @@
       communityMergeOk: "已合并为同一只猫（共 {n} 条记录），可在“个体档案”查看。",
       communityMergeFail: "合并失败：",
       communityMergeAlready: "这些记录已经是同一只猫了。",
+      communityMergeNeedToken: "合并会永久合在一起、无法撤销，所以需要机构或管理员数据令牌：在本地存储设置 catguardian_b_data_token（或 catguardian_admin_data_token）。",
       sterilYes: "已绝育",
       sterilNo: "未绝育",
       sterilUnknown: "绝育情况未知",
@@ -3247,6 +3248,7 @@
       communityMergeOk: "Merged into one cat ({n} records). See it under Cat profiles.",
       communityMergeFail: "Merge failed: ",
       communityMergeAlready: "These records are already the same cat.",
+      communityMergeNeedToken: "Merging is permanent, so it needs an institution or admin data token: set localStorage catguardian_b_data_token (or catguardian_admin_data_token).",
       sterilYes: "Sterilized",
       sterilNo: "Not sterilized",
       sterilUnknown: "Sterilization unknown",
@@ -5010,7 +5012,8 @@
       const body = await r.json().catch(() => ({}));
       if (!r.ok) {
         const raw = body.detail || body.error || body.message || "HTTP " + r.status;
-        const msg = /already the same cat/i.test(raw) ? t("communityMergeAlready") : raw;
+        const msg = r.status === 403 ? t("communityMergeNeedToken")
+          : /already the same cat/i.test(raw) ? t("communityMergeAlready") : raw;
         if (statusEl) statusEl.textContent = t("communityMergeFail") + msg;
         updateCommunityMergeBar();
         return;
