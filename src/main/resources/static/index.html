@@ -2463,6 +2463,10 @@
       xTwitter: "X / Twitter",
       rescueList: "附近治疗 / 救助中心",
       tnrList: "附近绝育（TNR）",
+      nearbyNeedLocation: "没有拿到你的位置，所以没法推荐附近的机构。请点「定位」或填写地址后重新提交。",
+      nearbyNoTnr: "附近没有登记的 TNR 项目：可以打电话问上面的收容所，当地有没有绝育或 TNR 项目。",
+      nearbyNone: "你附近没有查到收容所（OpenStreetMap 在这一带的数据可能不全），可以搜索当地的动物救助组织。",
+      autoLocating: "正在获取你的位置，用于推荐附近机构…",
       tnrListSuspected: "附近绝育（疑似已标记，复核后再操作）",
       disclaimer: "免责声明",
       viewDetail: "查看详情",
@@ -2954,6 +2958,10 @@
       xTwitter: "X / Twitter",
       rescueList: "Nearby rescue / care",
       tnrList: "Nearby spay-neuter (TNR)",
+      nearbyNeedLocation: "We don't have your location, so we can't suggest places near you. Tap Locate or enter an address, then submit again.",
+      nearbyNoTnr: "No registered TNR program near you: call one of the shelters above and ask about local spay/neuter or TNR programs.",
+      nearbyNone: "No shelters found near you (OpenStreetMap may be incomplete here); search for local animal rescue groups.",
+      autoLocating: "Getting your location to suggest places near you…",
       tnrListSuspected: "Nearby TNR (possibly marked — verify first)",
       disclaimer: "Disclaimer",
       viewDetail: "View details",
@@ -7705,8 +7713,8 @@
       "</div></div>"
       );
 
-    let refLat = "37.3382";
-    let refLng = "-121.8863";
+    let refLat = "";
+    let refLng = "";
     try {
       const apiLa = data.latitude != null ? Number(data.latitude) : NaN;
       const apiLn = data.longitude != null ? Number(data.longitude) : NaN;
@@ -7723,9 +7731,17 @@
       }
     } catch (_e) {}
 
+    const hasLocation = data.latitude != null && data.longitude != null;
+    let nearbyHint = "";
+    if (!isFailed) {
+      if (!hasLocation) nearbyHint = t("nearbyNeedLocation");
+      else if (!rescueNearby.length && !tnrNearby.length && !guidanceShowsTnr) nearbyHint = t("nearbyNone");
+      else if (!tnrNearby.length && !guidanceShowsTnr) nearbyHint = t("nearbyNoTnr");
+    }
     const stepResourcesBody =
       renderCenterList(t("rescueList"), rescueNearby, "rescue", refLat, refLng) +
       (guidanceShowsTnr ? "" : renderCenterList(tnrTitle, tnrNearby, "tnr", refLat, refLng)) +
+      (nearbyHint ? "<p class='meta-line'>" + escapeHtml(nearbyHint) + "</p>" : "") +
       (pickLocalized(actions, "disclaimer") ? "<div class='kv'>" + escapeHtml(t("disclaimer")) + uiColon() + escapeHtml(pickLocalized(actions, "disclaimer")) + "</div>" : "");
 
     const autoAbnormalHint = (!isFailed && severeAbnormal)
@@ -7894,6 +7910,12 @@
     }
   });
 
+  addressInput.addEventListener("input", () => {
+    // Typed by the user (programmatic fills do not fire "input"): the old coordinates no longer match.
+    latInput.value = "";
+    lngInput.value = "";
+  });
+
   useAddressBtn.addEventListener("click", async () => {
     const addr = (addressInput.value || "").trim();
     if (!addr) {
@@ -7966,7 +7988,22 @@
         latInput.value = String(pos.lat);
         lngInput.value = String(pos.lng);
       } catch (_ge) {
-        /* 无坐标时后端会用默认参考点；仍继续提交 */
+        /* 地址解析失败：不带坐标提交，结果页会提示用户补充位置 */
+      }
+    }
+    if (!addrTxt && !String(latInput.value || "").trim() && navigator.geolocation && window.isSecureContext) {
+      // Nearby shelters follow the user's own location: ask the device once if they never tapped Locate.
+      statusEl.textContent = t("autoLocating");
+      statusEl.className = "status";
+      try {
+        const pos = await getPositionWithHardTimeout({ enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 }, 11000);
+        latInput.value = String(pos.coords.latitude);
+        lngInput.value = String(pos.coords.longitude);
+        try {
+          addressInput.value = await reverseGeocode(pos.coords.latitude, pos.coords.longitude);
+        } catch (_rg) { /* coordinates are enough */ }
+      } catch (_geo) {
+        /* denied or timed out: submit without a location */
       }
     }
 

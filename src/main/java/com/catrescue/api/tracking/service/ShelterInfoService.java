@@ -23,6 +23,11 @@ public class ShelterInfoService {
     }
 
     public List<ShelterInfoResponse> nearest(double lat, double lng, int limit, String serviceFilter) {
+        return nearestWithin(lat, lng, limit, serviceFilter, Double.POSITIVE_INFINITY);
+    }
+
+    /** Like {@link #nearest}, but only shelters within {@code maxKm} of the point (none for a user far away). */
+    public List<ShelterInfoResponse> nearestWithin(double lat, double lng, int limit, String serviceFilter, double maxKm) {
         String filter = normalizeServiceFilter(serviceFilter);
         return shelterInfoJpaRepository.findAll().stream()
                 .filter(row -> matchesService(row, filter))
@@ -30,6 +35,7 @@ public class ShelterInfoService {
                     double km = GeoUtils.haversineKm(lat, lng, row.getLatitude(), row.getLongitude());
                     return new Scored(row, km);
                 })
+                .filter(s -> s.distanceKm() <= maxKm)
                 .sorted(Comparator.comparingDouble(Scored::distanceKm))
                 .limit(Math.max(1, limit))
                 .map(s -> toDto(s.row(), s.distanceKm() * 1000.0))

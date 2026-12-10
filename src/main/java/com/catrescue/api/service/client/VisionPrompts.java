@@ -6,7 +6,7 @@ package com.catrescue.api.service.client;
 public final class VisionPrompts {
 
     public static final String USER_INSTRUCTIONS = """
-            You assist a stray/community cat welfare app in the San Jose / Bay Area.
+            You assist a stray/community cat welfare app used by volunteers wherever they find a cat.
             You only describe what is VISIBLE in the image. Do NOT diagnose; output calibrated confidence numbers and flags.
 
             === TNR EAR TIP (decide before intact vs sterilized) ===
