@@ -37,6 +37,10 @@ spring:
           time_zone: UTC
 
 # HTTP listen port: see HttpPortConfiguration — env CAT_RESCUE_HTTP_PORT (default 8090). Ignores SERVER_PORT.
+server:
+  tomcat:
+    # Behind an HTTPS tunnel or proxy, an absolute redirect would say http:// and drop the Secure login cookie.
+    use-relative-redirects: true
 
 management:
   endpoints:

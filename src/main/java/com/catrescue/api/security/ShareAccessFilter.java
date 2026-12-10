@@ -8,7 +8,9 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.ResponseCookie;
 import org.springframework.lang.NonNull;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -16,6 +18,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Duration;
 import java.util.Locale;
 
 /**
@@ -47,9 +50,22 @@ public class ShareAccessFilter extends OncePerRequestFilter {
             return true;
         }
         String p = path.toLowerCase(Locale.ROOT);
-        return p.startsWith("/api/")
-                || p.startsWith("/actuator/health")
-                || p.startsWith("/error");
+        return p.startsWith("/actuator/health")
+                || p.startsWith("/error")
+                || isLocalSidecar(request);
+    }
+
+    /**
+     * cat-agent runs on this machine and calls the API directly. A request that came through a proxy or tunnel
+     * (cloudflared, nginx) also arrives from loopback, but carries forwarding headers, so it is still gated.
+     */
+    private static boolean isLocalSidecar(HttpServletRequest request) {
+        String remote = request.getRemoteAddr();
+        boolean loopback = "127.0.0.1".equals(remote) || "0:0:0:0:0:0:0:1".equals(remote) || "::1".equals(remote);
+        return loopback
+                && request.getHeader("X-Forwarded-For") == null
+                && request.getHeader("Cf-Connecting-Ip") == null
+                && request.getHeader("Forwarded") == null;
     }
 
     @Override
@@ -60,19 +76,14 @@ public class ShareAccessFilter extends OncePerRequestFilter {
     )
             throws ServletException, IOException {
         String configuredPassword = props.getPassword() == null ? "" : props.getPassword().trim();
-        // If a non-blank password is configured, keep gate active even when enabled flag is not set.
-        // This avoids accidental exposure when terminal env vars are partially loaded.
+        // A non-blank password gates the whole site (pages and API), even when the enabled flag is not set,
+        // so a partially loaded environment cannot expose it.
         if (configuredPassword.isBlank()) {
             filterChain.doFilter(request, response);
             return;
         }
 
         String path = request.getRequestURI();
-        if (!requiresProtectedAccess(path)) {
-            filterChain.doFilter(request, response);
-            return;
-        }
-
         String expectedToken = sha256Hex(configuredPassword);
         String cookieToken = readCookie(request, props.getCookieName());
         if (safeEquals(expectedToken, cookieToken)) {
@@ -80,27 +91,33 @@ public class ShareAccessFilter extends OncePerRequestFilter {
             return;
         }
 
+        boolean api = path != null && path.toLowerCase(Locale.ROOT).startsWith("/api/");
         String submitted = firstNonBlank(
                 request.getParameter("access_key"),
                 request.getParameter("password")
         );
-        if (submitted != null && safeEquals(configuredPassword, submitted.trim())) {
-            Cookie cookie = new Cookie(props.getCookieName(), expectedToken);
-            cookie.setPath("/");
-            cookie.setHttpOnly(true);
-            cookie.setMaxAge(60 * 60 * 8); // 8h test session
-            response.addCookie(cookie);
-
-            String redirect = request.getRequestURI();
-            if (request.getQueryString() != null && !request.getQueryString().isBlank()) {
-                // Drop access_key from URL after login.
-                response.sendRedirect(redirect);
-            } else {
-                response.sendRedirect(redirect);
-            }
+        if (!api && submitted != null && safeEquals(configuredPassword, submitted.trim())) {
+            boolean https = request.isSecure()
+                    || "https".equalsIgnoreCase(request.getHeader("X-Forwarded-Proto"));
+            ResponseCookie cookie = ResponseCookie.from(props.getCookieName(), expectedToken)
+                    .path("/")
+                    .httpOnly(true)
+                    .secure(https)
+                    .sameSite("Lax")
+                    .maxAge(Duration.ofDays(7))
+                    .build();
+            response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+            // Drop access_key from the URL after login.
+            response.sendRedirect(path == null || path.isBlank() ? "/" : path);
             return;
         }
 
+        if (api) {
+            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+            response.setContentType("application/json; charset=UTF-8");
+            response.getWriter().write("{\"success\":false,\"error\":\"Access password required. Reload the page and sign in.\"}");
+            return;
+        }
         renderPasswordPage(response, path);
     }
 
@@ -137,17 +154,6 @@ public class ShareAccessFilter extends OncePerRequestFilter {
                 </html>
                 """;
         response.getWriter().write(html.replace("__ACTION__", action));
-    }
-
-    private static boolean requiresProtectedAccess(String path) {
-        if (path == null || path.isBlank()) {
-            return false;
-        }
-        String p = path.toLowerCase(Locale.ROOT);
-        // Keep homepage/public static assets accessible, but protect sensitive data routes.
-        return p.contains("/heatmap")
-                || p.contains("/feeding-stations")
-                || p.contains("/sightings/upload");
     }
 
     private static String readCookie(HttpServletRequest request, String cookieName) {
