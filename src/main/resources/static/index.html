@@ -1317,6 +1317,24 @@
       overflow: hidden;
     }
 
+    /* Localized file picker: the native file input's button text follows the browser locale, not the page language */
+    .file-pick {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .file-pick .btn { flex: 0 0 auto; }
+    .file-pick-name {
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 14px;
+      opacity: 0.8;
+    }
+
     .inline-address {
       display: grid;
       grid-template-columns: 1fr auto auto;
@@ -1992,7 +2010,11 @@
           <label for="image" data-i18n="photoLabel">猫咪照片（必填）</label>
           <div class="preview-row">
             <div style="flex:1;min-width:180px;">
-              <input id="image" type="file" accept="image/*" required>
+              <div class="file-pick">
+                <input id="image" type="file" accept="image/*" required class="file-input-visually-hidden" tabindex="-1">
+                <button type="button" class="btn secondary" data-file-pick="image" data-i18n="filePickBtn">选择照片</button>
+                <span class="file-pick-name" data-file-pick-name="image" aria-live="polite"></span>
+              </div>
             </div>
             <div id="previewWrap" class="preview-wrap hidden" aria-live="polite">
               <img id="previewImg" alt="" width="120" height="120">
@@ -2063,7 +2085,11 @@
     <form id="feedingSpotForm" class="feeding-spot-form">
       <div class="field">
         <label for="feedingSpotPhoto" data-i18n="feedingSpotPhotoLabel">碗的照片（必填）</label>
-        <input id="feedingSpotPhoto" type="file" accept="image/*" required>
+        <div class="file-pick">
+          <input id="feedingSpotPhoto" type="file" accept="image/*" required class="file-input-visually-hidden" tabindex="-1">
+          <button type="button" class="btn secondary" data-file-pick="feedingSpotPhoto" data-i18n="filePickBtn">选择照片</button>
+          <span class="file-pick-name" data-file-pick-name="feedingSpotPhoto" aria-live="polite"></span>
+        </div>
       </div>
       <div class="field">
         <label for="feedingSpotDesc" data-i18n="feedingSpotDescLabel">说明（可选）</label>
@@ -2733,6 +2759,8 @@
       catPhotoMatchTitle: "通过照片找猫",
       catPhotoMatchHint: "上传一张照片，与档案库中已有目击特征比对，列出最相似的前 3 只猫。",
       catPhotoMatchUploadBtn: "上传照片",
+      filePickBtn: "选择照片",
+      filePickNone: "未选择照片",
       catPhotoMatchLoading: "正在比对照片与档案库…",
       catPhotoMatchDone: "已找到最相近的档案（可点击卡片查看详情）。",
       catPhotoMatchEmpty: "未找到可比对结果（档案中暂无带特征的目击，或相似度过低）。",
@@ -3229,6 +3257,8 @@
       catPhotoMatchTitle: "Find cat by photo",
       catPhotoMatchHint: "Upload a photo to compare against stored sighting features; we show the top 3 similar cats.",
       catPhotoMatchUploadBtn: "Upload photo",
+      filePickBtn: "Choose photo",
+      filePickNone: "No photo chosen",
       catPhotoMatchLoading: "Matching your photo to the archive…",
       catPhotoMatchDone: "Top matches below — click a card to open that profile.",
       catPhotoMatchEmpty: "No matches found (no sightings in archive, or similarity too low).",
@@ -3662,12 +3692,31 @@
     lang = next;
     localStorage.setItem(LANG_KEY, lang);
     applyStaticI18n();
+    refreshFilePickNames();
     try {
       const dlg = document.getElementById("impactDetailDialog");
       if (dlg && dlg.open) fillImpactDetailDialog();
     } catch (_e) {}
     refreshDynamicLanguageContent();
   }
+  function refreshFilePickNames() {
+    document.querySelectorAll("[data-file-pick-name]").forEach((span) => {
+      const input = document.getElementById(span.getAttribute("data-file-pick-name"));
+      const file = input && input.files && input.files[0];
+      span.textContent = file ? file.name : t("filePickNone");
+      span.title = file ? file.name : "";
+    });
+  }
+  document.querySelectorAll("[data-file-pick]").forEach((btn) => {
+    const input = document.getElementById(btn.getAttribute("data-file-pick"));
+    if (!input) return;
+    btn.addEventListener("click", () => input.click());
+    input.addEventListener("change", refreshFilePickNames);
+    // Hidden required inputs can't show the browser's "please select a file" bubble; point at the button instead
+    input.addEventListener("invalid", () => { try { btn.focus(); } catch (_e) {} });
+    if (input.form) input.form.addEventListener("reset", () => setTimeout(refreshFilePickNames, 0));
+  });
+  refreshFilePickNames();
   document.getElementById("langZh").addEventListener("click", () => setLanguage("zh"));
   document.getElementById("langEn").addEventListener("click", () => setLanguage("en"));
   document.getElementById("themeToggleBtn").addEventListener("click", () => {
