@@ -2517,12 +2517,9 @@
       facebook: "Facebook",
       xTwitter: "X / Twitter",
       rescueList: "附近治疗 / 救助中心",
-      tnrList: "附近绝育（TNR）",
       nearbyNeedLocation: "没有拿到你的位置，所以没法推荐附近的机构。请点「定位」或填写地址后重新提交。",
-      nearbyNoTnr: "附近没有登记的 TNR 项目：可以打电话问上面的收容所，当地有没有绝育或 TNR 项目。",
       nearbyNone: "你附近没有查到收容所（OpenStreetMap 在这一带的数据可能不全），可以搜索当地的动物救助组织。",
       autoLocating: "正在获取你的位置，用于推荐附近机构…",
-      tnrListSuspected: "附近绝育（疑似已标记，复核后再操作）",
       disclaimer: "免责声明",
       viewDetail: "查看详情",
       kmApprox: "约",
@@ -3001,12 +2998,9 @@
       facebook: "Facebook",
       xTwitter: "X / Twitter",
       rescueList: "Nearby rescue / care",
-      tnrList: "Nearby spay-neuter (TNR)",
       nearbyNeedLocation: "We don't have your location, so we can't suggest places near you. Tap Locate or enter an address, then submit again.",
-      nearbyNoTnr: "No registered TNR program near you: call one of the shelters above and ask about local spay/neuter or TNR programs.",
       nearbyNone: "No shelters found near you (OpenStreetMap may be incomplete here); search for local animal rescue groups.",
       autoLocating: "Getting your location to suggest places near you…",
-      tnrListSuspected: "Nearby TNR (possibly marked — verify first)",
       disclaimer: "Disclaimer",
       viewDetail: "View details",
       kmApprox: "~",
@@ -4779,31 +4773,6 @@
     if (!(await loadUniqueCats())) return;
     const c = uniqueCats.find((x) => (x.records || []).some((r) => r.assessmentId === assessmentId));
     if (c) showUniqueCat(c.key);
-  }
-
-  function renderShelterInfoRows(shelters, maxVisible) {
-    const max = maxVisible == null ? 3 : maxVisible;
-    if (!Array.isArray(shelters) || !shelters.length) {
-      return "";
-    }
-    function row(s) {
-      const dist = s.distanceMeters != null ? " · " + formatDistance(s.distanceMeters) : "";
-      return (
-        "<div class='kv'>" + escapeHtml(s.name || "") + dist +
-        "<div class='meta-line'>" + escapeHtml(s.address || "") +
-        (s.phone ? " · " + escapeHtml(s.phone) : "") + "</div></div>"
-      );
-    }
-    let html = shelters.slice(0, max).map(row).join("");
-    const rest = shelters.slice(max);
-    if (rest.length) {
-      html +=
-        "<details class='dup-timeline-details shelter-more-details'>" +
-        "<summary class='dup-timeline-summary'>" +
-        escapeHtml(t(rest.length === 1 ? "actionGuidanceShelterMoreOne" : "actionGuidanceShelterMore").replace("{n}", String(rest.length))) +
-        "</summary>" + rest.map(row).join("") + "</details>";
-    }
-    return html;
   }
 
   function localizedCaptureAdvice(labels, earClipUser) {
@@ -7657,7 +7626,6 @@
     }
     const rationale = localizedRationale(labels);
     const rescueNearby = Array.isArray(actions.rescueNearby) ? actions.rescueNearby : [];
-    const tnrNearby = Array.isArray(actions.tnrNearby) ? actions.tnrNearby : [];
     const postTitle = pickLocalized(actions, "nextdoorTitle") || t("postTitleDefault");
     const postBody = pickLocalized(actions, "nextdoorBody");
     lastSocialCopy = isFailed ? "" : ((postTitle ? postTitle + "\n\n" : "") + postBody);
@@ -7685,12 +7653,6 @@
           "<div id='sterilizedBannerWrap' class='steri-banner confirmed' style='display:none'></div>";
       }
     }
-
-    const tnrTitle = displaySterilized ? t("tnrListSuspected") : t("tnrList");
-    // Curated TNR organizations from the action guidance: shown under Nearby resources when the directory has none.
-    const ag = data.actionGuidance || {};
-    const guidanceShelters = ag.showTnrNearby && Array.isArray(ag.tnrSheltersNearby) ? ag.tnrSheltersNearby : [];
-    const tnrFromGuidance = !tnrNearby.length && guidanceShelters.length > 0;
 
     const feedTriageInner = hasHealthScores
       ? "<span class='chip ok'>" + escapeHtml(t("triageFeedAutoLabel")) + "</span><div class='meta-line' style='font-size:12px;margin-top:6px'>" + escapeHtml(t("triageFeedAutoHint")) + "</div>"
@@ -7751,14 +7713,10 @@
     let nearbyHint = "";
     if (!isFailed) {
       if (!hasLocation) nearbyHint = t("nearbyNeedLocation");
-      else if (!rescueNearby.length && !tnrNearby.length && !tnrFromGuidance) nearbyHint = t("nearbyNone");
-      else if (!tnrNearby.length && !tnrFromGuidance) nearbyHint = t("nearbyNoTnr");
+      else if (!rescueNearby.length) nearbyHint = t("nearbyNone");
     }
     const stepResourcesBody =
       renderCenterList(t("rescueList"), rescueNearby, "rescue", refLat, refLng) +
-      (tnrFromGuidance
-        ? "<div><strong>" + escapeHtml(tnrTitle) + "</strong>" + renderShelterInfoRows(guidanceShelters, 3) + "</div>"
-        : renderCenterList(tnrTitle, tnrNearby, "tnr", refLat, refLng)) +
       (nearbyHint ? "<p class='meta-line'>" + escapeHtml(nearbyHint) + "</p>" : "") +
       (pickLocalized(actions, "disclaimer") ? "<div class='kv'>" + escapeHtml(t("disclaimer")) + uiColon() + escapeHtml(pickLocalized(actions, "disclaimer")) + "</div>" : "");
 
