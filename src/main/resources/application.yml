@@ -37,6 +37,10 @@ spring:
           time_zone: UTC
 
 # HTTP listen port: see HttpPortConfiguration — env CAT_RESCUE_HTTP_PORT (default 8090). Ignores SERVER_PORT.
+server:
+  tomcat:
+    # Behind an HTTPS tunnel or proxy, an absolute redirect would say http:// and drop the Secure login cookie.
+    use-relative-redirects: true
 
 management:
   endpoints:
@@ -137,5 +141,11 @@ cat-rescue:
         distance-threshold: ${CAT_RESCUE_EMBEDDING_DINOV2_DISTANCE_THRESHOLD:0.45}
         calibration-floor: 0.30
         calibration-ceiling: 0.80
+      # Fine-tuned DINOv2 (CAT_EMBEDDING_MODEL=dinov2ft): 256-d head output, distances run smaller.
+      # 0.31 is the PetFinder validation threshold for 80% recall saved with the checkpoint.
+      dinov2ft:
+        distance-threshold: ${CAT_RESCUE_EMBEDDING_DINOV2FT_DISTANCE_THRESHOLD:0.31}
+        calibration-floor: 0.20
+        calibration-ceiling: 0.60
   chroma:
     collection: ${CAT_RESCUE_CHROMA_COLLECTION:stray_cats}

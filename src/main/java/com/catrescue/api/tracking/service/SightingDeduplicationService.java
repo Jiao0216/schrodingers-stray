@@ -302,10 +302,24 @@ public class SightingDeduplicationService {
                 hit,
                 best.distance(),
                 best.sightingId() > 0 ? best.sightingId() : null,
-                best.catId(),
+                currentCatId(best),
                 reason
         );
         return new ClipDedupOutcome(decision, embedding.get());
+    }
+
+    /**
+     * The cat the matched photo belongs to now. The vector's metadata keeps the cat it had when it was indexed,
+     * which is stale after two cats are merged by hand, so the sighting row wins when it has a cat.
+     */
+    private Long currentCatId(VectorMatchResult best) {
+        if (best.sightingId() > 0) {
+            Optional<Long> fromDb = sightingJpaRepository.findById(best.sightingId()).map(s -> s.getCatId());
+            if (fromDb.isPresent()) {
+                return fromDb.get();
+            }
+        }
+        return best.catId();
     }
 
     /** Where / when a candidate sighting was seen. */

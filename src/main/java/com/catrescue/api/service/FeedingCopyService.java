@@ -11,7 +11,7 @@ import java.util.Objects;
 public class FeedingCopyService {
 
     public String buildPost(String areaLabel, Double lat, Double lng) {
-        String loc = Objects.requireNonNullElse(areaLabel, "San Jose neighborhood");
+        String loc = Objects.requireNonNullElse(areaLabel, "Our neighborhood");
         String coords = "";
         if (lat != null && lng != null) {
             coords = String.format(" (approx. %.4f, %.4f)", lat, lng);
@@ -37,7 +37,7 @@ public class FeedingCopyService {
 
     /** Simplified Chinese version of {@link #buildPost}. */
     public String buildPostZh(String areaLabel, Double lat, Double lng) {
-        String loc = Objects.requireNonNullElse(areaLabel, "圣何塞社区");
+        String loc = Objects.requireNonNullElse(areaLabel, "我们小区附近");
         String coords = "";
         if (lat != null && lng != null) {
             coords = String.format("（约 %.4f, %.4f）", lat, lng);

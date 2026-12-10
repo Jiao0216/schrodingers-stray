@@ -12,14 +12,21 @@ import com.catrescue.api.tracking.dto.CatProfileResponse;
 import com.catrescue.api.tracking.dto.HeatmapPointDto;
 import com.catrescue.api.tracking.dto.HeatmapSampleResponse;
 import com.catrescue.api.tracking.dto.HeatmapSightingResponse;
+import com.catrescue.api.tracking.dto.CatMergeRequest;
+import com.catrescue.api.tracking.dto.UniqueCatDto;
 import com.catrescue.api.tracking.service.CatDeletionService;
+import com.catrescue.api.tracking.service.CatIdentityService;
 import com.catrescue.api.tracking.service.CatHeatmapService;
 import jakarta.servlet.http.HttpServletRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -27,6 +34,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Read APIs for cat movement history (heatmap + last seen).
@@ -36,24 +44,57 @@ import java.util.Optional;
 @RequestMapping({"/api/v1/cats", "/cats", "/api/cats"})
 public class CatTrackingController {
 
+    private static final Logger log = LoggerFactory.getLogger(CatTrackingController.class);
+
     private final CatHeatmapService catHeatmapService;
     private final DataAccessResolver dataAccessResolver;
     private final DataMaskingService dataMaskingService;
     private final AssessmentService assessmentService;
     private final CatDeletionService catDeletionService;
+    private final CatIdentityService catIdentityService;
 
     public CatTrackingController(
             CatHeatmapService catHeatmapService,
             DataAccessResolver dataAccessResolver,
             DataMaskingService dataMaskingService,
             AssessmentService assessmentService,
-            CatDeletionService catDeletionService
+            CatDeletionService catDeletionService,
+            CatIdentityService catIdentityService
     ) {
         this.catHeatmapService = catHeatmapService;
         this.dataAccessResolver = dataAccessResolver;
         this.dataMaskingService = dataMaskingService;
         this.assessmentService = assessmentService;
         this.catDeletionService = catDeletionService;
+        this.catIdentityService = catIdentityService;
+    }
+
+    /** Individual cats: community records grouped by automatic photo matching and by manual merges. */
+    @GetMapping
+    public List<UniqueCatDto> uniqueCats(HttpServletRequest request) {
+        return dataMaskingService.maskUniqueCats(catIdentityService.uniqueCats(), dataAccessResolver.resolve(request));
+    }
+
+    /**
+     * A person says these community records show the same cat: merge the cats they belong to into one.
+     * A merge deletes the newer cat rows and cannot be undone, so like {@code DELETE /{id}} it needs a data token
+     * (institution or admin), never an anonymous visitor. Each merge is logged.
+     */
+    @PostMapping("/merge")
+    public ResponseEntity<Map<String, Object>> merge(@RequestBody CatMergeRequest body, HttpServletRequest request) {
+        DataAccessTier tier = dataAccessResolver.resolve(request);
+        if (tier == DataAccessTier.PUBLIC) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
+                    "success", false,
+                    "error", "Institution or admin data token required to merge cats "
+                            + "(X-Cat-Rescue-B-Data-Token or X-Cat-Rescue-Admin-Data-Token)."
+            ));
+        }
+        List<UUID> ids = body == null ? null : body.assessmentIds();
+        Map<String, Object> result = catIdentityService.merge(ids);
+        log.info("Cats merged by {} tier: records {} -> cat {} ({} records)",
+                tier, ids, result.get("catId"), result.get("recordCount"));
+        return ResponseEntity.ok(result);
     }
 
     /**

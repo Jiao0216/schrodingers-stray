@@ -20,6 +20,8 @@ public record AssessmentListItemDto(
         boolean sameCatBadge,
         boolean needsHelpCategory,
         boolean healthyCategory,
-        boolean tnrVerifiedCategory
+        boolean tnrVerifiedCategory,
+        /** Cat archive this record's sighting belongs to; null when not identified yet. */
+        Long catId
 ) {
 }

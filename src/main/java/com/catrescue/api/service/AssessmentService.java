@@ -48,8 +48,10 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -309,9 +311,25 @@ public class AssessmentService {
     }
 
     public List<AssessmentListItemDto> listCommunityAssessments() {
-        return repository.findTop500ByCreatedAtDesc().stream()
-                .map(this::toListItem)
+        List<Assessment> rows = repository.findTop500ByCreatedAtDesc();
+        Map<Long, Long> catBySighting = catIdsBySighting(rows);
+        return rows.stream()
+                .map(a -> toListItem(a, a.trackingSightingId() == null ? null : catBySighting.get(a.trackingSightingId())))
                 .toList();
+    }
+
+    /** Confirmed cat of each record's tracking sighting (pending sightings have no cat yet), in one query. */
+    private Map<Long, Long> catIdsBySighting(List<Assessment> rows) {
+        List<Long> ids = rows.stream().map(Assessment::trackingSightingId).filter(java.util.Objects::nonNull).distinct().toList();
+        Map<Long, Long> out = new HashMap<>();
+        if (!ids.isEmpty()) {
+            sightingJpaRepository.findAllById(ids).forEach(s -> {
+                if (s.getCatId() != null) {
+                    out.put(s.getId(), s.getCatId());
+                }
+            });
+        }
+        return out;
     }
 
     /** All persisted assessments, newest first (for {@code GET /api/v1/assessments}). */
@@ -444,7 +462,7 @@ public class AssessmentService {
         try {
             actions = a.status() == AssessmentStatus.FAILED
                     ? failedActions(a.failureReason())
-                    : buildActions(a.branchType(), a.latitude(), a.longitude(), a.modelLabels());
+                    : buildActions(a.branchType(), a.latitude(), a.longitude(), a.addressText(), a.modelLabels());
         } catch (Exception ex) {
             log.warn("buildActions failed, using minimal actions: {}", ex.toString());
             actions = resourcesUnavailableActions();
@@ -518,7 +536,7 @@ public class AssessmentService {
         );
     }
 
-    private AssessmentListItemDto toListItem(Assessment a) {
+    private AssessmentListItemDto toListItem(Assessment a, Long catId) {
         UUID clusterKey = a.identityClusterId() != null ? a.identityClusterId() : a.id();
         long clusterSize = repository.countByIdentityClusterId(clusterKey);
         if (clusterSize <= 0) {
@@ -550,7 +568,8 @@ public class AssessmentService {
                 sameCatBadge,
                 needsHelp,
                 healthy,
-                tnrVerified
+                tnrVerified,
+                catId
         );
     }
 
@@ -678,17 +697,18 @@ public class AssessmentService {
         return out;
     }
 
-    private BranchActionsDto buildActions(BranchType branch, Double lat, Double lng, ModelLabels labels) {
+    private BranchActionsDto buildActions(BranchType branch, Double lat, Double lng, String addressText,
+                                          ModelLabels labels) {
         List<String> healthGuidance = buildHealthGuidanceLines(labels, false);
         List<String> healthGuidanceZh = buildHealthGuidanceLines(labels, true);
         List<String> rescueSteps = List.of(
                 "If the animal is bleeding, non-responsive, or hit by a car: seek emergency veterinary care immediately.",
-                "Contact City of San Jose Animal Care & Services or a local rescue for coordinated help.",
+                "Contact your local animal services or one of the rescue groups listed below for coordinated help.",
                 "Avoid chasing; use a towel or carrier if safe to reduce stress."
         );
         List<String> rescueStepsZh = List.of(
                 "如果动物在流血、没有反应或被车撞：请立即就医（兽医急诊）。",
-                "联系圣何塞市动物关爱服务处（City of San Jose Animal Care & Services）或当地救助组织协同处理。",
+                "联系当地的动物管理部门，或下方列出的救助组织协同处理。",
                 "不要追赶；在安全的前提下用毛巾或猫包减轻它的应激。"
         );
         List<String> generalSteps = List.of(
@@ -700,14 +720,16 @@ public class AssessmentService {
                 "如果经常出现，可考虑 TNR 项目；与邻居友善沟通协调。"
         );
 
-        double refLat = lat != null ? lat : 37.3382;
-        double refLng = lng != null ? lng : -121.8863;
-        List<TnrLocationDto> rescueList = rescueDirectoryService.nearestDtos(refLat, refLng, 5);
-        List<TnrLocationDto> tnrList = tnrDirectoryService.nearestDtos(refLat, refLng, 5);
+        // Nearby lists follow the location the user gave (device location or address). Without one there is no
+        // honest "nearby", so the lists stay empty and the page asks for a location instead of showing San Jose.
+        boolean located = lat != null && lng != null;
+        List<TnrLocationDto> rescueList = located ? rescueDirectoryService.nearestDtos(lat, lng, 5) : List.of();
+        List<TnrLocationDto> tnrList = located ? tnrDirectoryService.nearestDtos(lat, lng, 5) : List.of();
+        String area = addressText != null && !addressText.isBlank() ? addressText.strip() : null;
         String nextdoorTitle = feedingCopyService.suggestedTitle();
-        String nextdoorBody = feedingCopyService.buildPost("San Jose area", lat, lng);
+        String nextdoorBody = feedingCopyService.buildPost(area, lat, lng);
         String nextdoorTitleZh = feedingCopyService.suggestedTitleZh();
-        String nextdoorBodyZh = feedingCopyService.buildPostZh("圣何塞地区", lat, lng);
+        String nextdoorBodyZh = feedingCopyService.buildPostZh(area, lat, lng);
 
         List<String> steps = switch (branch) {
             case RESCUE -> rescueSteps;
@@ -765,7 +787,7 @@ public class AssessmentService {
             try {
                 actions = a.status() == AssessmentStatus.FAILED
                         ? failedActions(a.failureReason())
-                        : buildActions(a.branchType(), a.latitude(), a.longitude(), a.modelLabels());
+                        : buildActions(a.branchType(), a.latitude(), a.longitude(), a.addressText(), a.modelLabels());
             } catch (Exception ex) {
                 log.warn("findAiGuidance buildActions failed: {}", ex.toString());
                 actions = resourcesUnavailableActions();

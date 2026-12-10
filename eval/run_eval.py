@@ -27,7 +27,7 @@ from pathlib import Path
 BACKEND = "http://127.0.0.1:8090"
 EMBEDDING = "http://127.0.0.1:8001"
 # Backend defaults per encoder (cat-rescue.embedding.distance-threshold / encoders.<name>.distance-threshold).
-DEFAULT_THRESHOLDS = {"clip": 0.35, "dinov2": 0.45}
+DEFAULT_THRESHOLDS = {"clip": 0.35, "dinov2": 0.45, "dinov2ft": 0.31}
 
 
 def post_multipart(url: str, field: str, path: Path, params: dict[str, str] | None = None) -> dict:

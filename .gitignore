@@ -51,3 +51,6 @@ eval/**/__pycache__/
 eval/reid/data/
 cat-agent/tests/__pycache__/
 cat-agent/.pytest_cache/
+
+# Fine-tuned encoder weights (eval/reid/finetune.py output), kept out of git
+embedding-service/models/

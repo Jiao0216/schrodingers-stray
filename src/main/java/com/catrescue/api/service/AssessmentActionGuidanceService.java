@@ -39,7 +39,9 @@ public class AssessmentActionGuidanceService {
         boolean showTnr = !"yes".equals(clip);
         List<ShelterInfoResponse> shelters = List.of();
         if (showTnr && latitude != null && longitude != null) {
-            shelters = shelterInfoService.nearest(latitude, longitude, 5, "TNR");
+            // Same radius as the other nearby lists: a user far from every seeded shelter gets none, not San Jose.
+            shelters = shelterInfoService.nearestWithin(latitude, longitude, 5, "TNR",
+                    RescueDirectoryService.CURATED_MAX_KM);
         }
 
         List<FeedingSpotResponse> spotsNearby = List.of();
