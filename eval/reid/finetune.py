@@ -78,6 +78,14 @@ class CatEncoder(nn.Module):
         return {n: t.detach().cpu().clone() for n, t in self.state_dict().items() if n in names}
 
 
+def load_checkpoint(path: Path, dev: str) -> CatEncoder:
+    """A model saved by this script (only the trained weights are stored; the rest is plain DINOv2)."""
+    ck = torch.load(path, map_location="cpu")
+    model = CatEncoder(ck["unfreeze"], ck["hidden"], ck["dim"])
+    model.load_state_dict(ck["trained_state"], strict=False)
+    return model.to(dev).eval()
+
+
 class Crops(torch.utils.data.Dataset):
     """Augmented training crops (module-level so DataLoader workers can pickle it)."""
 
@@ -122,13 +130,18 @@ def main() -> None:
     ap.add_argument("--target-recall", type=float, default=0.8)
     ap.add_argument("--patience", type=int, default=4)
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--extra-eval", type=Path, action="append", default=[],
+                    help="another crops.csv to score at the end (repeatable), e.g. a held-out street-cat set")
+    ap.add_argument("--compare", type=Path,
+                    help="an earlier finetune.py checkpoint to score on the same sets (e.g. the deployed model)")
     args = ap.parse_args()
     torch.manual_seed(0)
     rng = np.random.default_rng(0)
     dev = device()
 
     paths, ids = load_crops(args.train)
-    eval_paths, eval_ids = load_crops(args.eval)
+    eval_sets = [(p, *load_crops(p)) for p in [args.eval, *args.extra_eval]]
+    eval_paths, eval_ids = eval_sets[0][1], eval_sets[0][2]
     cats, counts = np.unique(ids, return_counts=True)
     multi = set(cats[counts >= 2])
     keep = np.array([c in multi for c in ids])
@@ -145,7 +158,12 @@ def main() -> None:
 
     model = CatEncoder(args.unfreeze, args.hidden, args.dim).to(dev)
     model.eval()
-    plain = {"val": embed(model.cls, val_paths, dev), "eval": embed(model.cls, eval_paths, dev)}
+    plain = {"val": embed(model.cls, val_paths, dev), "evals": [embed(model.cls, e[1], dev) for e in eval_sets]}
+    previous = None
+    if args.compare:
+        old = load_checkpoint(args.compare, dev)
+        previous = {"val": embed(old, val_paths, dev), "evals": [embed(old, e[1], dev) for e in eval_sets]}
+        del old
     print(f"plain DINOv2 validation mAP {reid_metrics(plain['val'], val_ids)['mAP']:.3f}")
 
     opt = torch.optim.AdamW([
@@ -179,18 +197,21 @@ def main() -> None:
                 break
     model.load_state_dict(best_state, strict=False)
     model.eval()
-    tuned = {"val": embed(model, val_paths, dev), "eval": embed(model, eval_paths, dev)}
-    print(f"best epoch {best_epoch} (validation mAP {best_map:.3f})\n")
+    tuned = {"val": embed(model, val_paths, dev), "evals": [embed(model, e[1], dev) for e in eval_sets]}
+    print(f"best epoch {best_epoch} (validation mAP {best_map:.3f})")
 
-    print(f"Evaluation set ({args.eval}); threshold set on validation for {args.target_recall:.0%} recall")
-    print(f"  {'model':<16} {'rank-1':>7} {'mAP':>6} {'AUC':>6}   {'threshold':>9} {'recall':>7} {'false merges':>13}")
-    threshold = None
-    for name, e in (("dinov2", plain), ("dinov2-finetuned", tuned)):
-        t = threshold_for_recall(e["val"], val_ids, args.target_recall)
-        m = reid_metrics(e["eval"], eval_ids)
-        rec, fm, neg = at_threshold(e["eval"], eval_ids, t)
-        print(f"  {name:<16} {m['rank1']:>7.0%} {m['mAP']:>6.2f} {m['pair_auc']:>6.2f}   {t:>9.3f} {rec:>7.0%} {fm:>6}/{neg:<6}")
-        threshold = t
+    models = [("dinov2", plain)] + ([("previous", previous)] if previous else []) + [("dinov2-finetuned", tuned)]
+    thresholds = {name: threshold_for_recall(e["val"], val_ids, args.target_recall) for name, e in models}
+    for i, (eval_path, _, eids) in enumerate(eval_sets):
+        print(f"\nEvaluation set {eval_path} ({len(set(eids))} cats / {len(eids)} photos); "
+              f"threshold set on validation for {args.target_recall:.0%} recall")
+        print(f"  {'model':<16} {'rank-1':>7} {'mAP':>6} {'AUC':>6}   {'threshold':>9} {'recall':>7} {'false merges':>13}")
+        for name, e in models:
+            m = reid_metrics(e["evals"][i], eids)
+            rec, fm, neg = at_threshold(e["evals"][i], eids, thresholds[name])
+            print(f"  {name:<16} {m['rank1']:>7.0%} {m['mAP']:>6.2f} {m['pair_auc']:>6.2f}   "
+                  f"{thresholds[name]:>9.3f} {rec:>7.0%} {fm:>6}/{neg:<6}")
+    threshold = thresholds["dinov2-finetuned"]
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     torch.save({"trained_state": best_state, "model_id": MODEL_ID, "unfreeze": args.unfreeze, "hidden": args.hidden,
