@@ -57,6 +57,10 @@ management:
       enabled: false
 
 cat-rescue:
+  # Login token (JWT, HS256). Set CAT_RESCUE_JWT_SECRET to 32+ random bytes so logins survive a restart.
+  auth:
+    jwt-secret: ${CAT_RESCUE_JWT_SECRET:}
+    jwt-ttl-hours: ${CAT_RESCUE_JWT_TTL_HOURS:168}
   share:
     # Temporary friend-testing gate.
     # Enable with: export CAT_RESCUE_SHARE_ENABLED=true

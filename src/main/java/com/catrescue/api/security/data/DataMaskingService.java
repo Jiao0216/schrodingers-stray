@@ -119,7 +119,7 @@ public class DataMaskingService {
             return in;
         }
         return in.stream().map(c -> new com.catrescue.api.tracking.dto.UniqueCatDto(
-                c.key(), c.catId(), c.sterilization(), truncateAddress(c.addressText()), c.imageUrl(),
+                c.key(), c.catId(), c.catIds(), c.sterilization(), truncateAddress(c.addressText()), c.imageUrl(),
                 c.recordCount(), c.firstSeenAt(), c.lastSeenAt(),
                 c.records().stream().map(r -> new com.catrescue.api.tracking.dto.UniqueCatRecordDto(
                         r.assessmentId(), r.imageUrl(), truncateAddress(r.addressText()), r.sterilization(),

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <!-- Spring Boot API base when UI is served from another host (e.g. Butterbase). Leave empty if same origin. Query ?api= overrides. -->
   <meta name="catguardian-api-base" content="">
-  <link rel="icon" href="data:,">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%90%BE%3C/text%3E%3C/svg%3E">
   <title>Schrodinger's Stray Cat</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -920,6 +920,7 @@
       color: var(--text);
     }
 
+    .heatmap-stats[hidden] { display: none; }
     .heatmap-stats {
       display: flex;
       flex-wrap: wrap;
@@ -1198,7 +1199,7 @@
       display: inline-flex;
       border-radius: 999px;
       padding: 3px;
-      background: rgba(15, 23, 42, 0.85);
+      background: var(--glass);  /* follows the theme, so the labels stay readable in both */
       border: 1px solid var(--glass-border);
       box-shadow: 0 0 24px rgba(34, 211, 238, 0.08);
     }
@@ -1209,7 +1210,7 @@
     }
     .theme-btn {
       border: 1px solid var(--glass-border);
-      background: rgba(15, 23, 42, 0.75);
+      background: var(--glass);
       color: var(--text);
       border-radius: 999px;
       padding: 8px 14px;
@@ -1913,7 +1914,8 @@
     }
     .inference-stub-banner.hidden { display: none; }
 
-  </style>
+    #volunteerMainSimple.hidden { display: none !important; }
+</style>
 </head>
 <body>
 <div class="bg-illustration" aria-hidden="true"></div>
@@ -2022,13 +2024,8 @@
 
         <input type="hidden" id="trackingUserId" value="">
 
-        <div class="field" style="display:flex;align-items:center;gap:8px;opacity:0.65;">
-          <input id="autoMatchAfterUpload" type="checkbox">
-          <label for="autoMatchAfterUpload" style="margin:0;" data-i18n="autoMatchLabelLegacy">（实验）上传后检索同猫档案</label>
-        </div>
 
         <button id="submitBtn" type="submit" class="btn full" data-i18n="submitBtn">分析</button>
-        <button id="findSameCatBtn" type="button" class="btn secondary full" data-i18n="findSameCatBtn">按当前照片检索同猫并定位</button>
         <div id="status" class="status"></div>
       </form>
     </section>
@@ -2094,7 +2091,11 @@
     <div class="volunteer-hub-head">
       <h2 class="impact-dash-title" style="margin:0 0 8px;" data-i18n="volunteerTitle">志愿者中心</h2>
       <p class="desc" style="margin:0;" data-i18n="volunteerLead">登录后显示个人档案、附近待助猫咪、喂养记录、徽章与排行榜。</p>
-      <button id="volunteerLogoutBtn" type="button" class="btn secondary" style="width:auto;margin-top:10px;" data-i18n="volunteerLogoutBtn">退出登录</button>
+      <button id="volunteerLogoutBtn" type="button" class="btn secondary" style="width:auto;margin-top:10px;display:none;" data-i18n="volunteerLogoutBtn">退出登录</button>
+    </div>
+    <div id="volunteerLoginPrompt" class="glass" style="margin-top:14px;padding:16px;border-radius:14px;border:1px solid var(--glass-border);">
+      <p class="desc" style="margin:0 0 10px;" data-i18n="volunteerLoginPrompt">登录志愿者账号后，可以查看个人档案、附近需要帮助的猫、喂养打卡和徽章。</p>
+      <a class="btn" href="/auth" style="display:inline-block;width:auto;" data-i18n="volunteerLoginBtn">登录 / 注册</a>
     </div>
     <div id="volunteerMainSimple" class="hidden" style="margin-top:14px;display:grid;gap:12px;">
       <input id="volunteerUserIdInput" type="hidden">
@@ -2120,12 +2121,6 @@
         <p id="volunteerMyCatStatus" class="heatmap-note" style="margin-top:8px;"></p>
       </article>
 
-      <article class="glass" style="padding:14px;border-radius:14px;border:1px solid var(--glass-border);">
-        <h3 style="margin:0 0 10px;font-size:15px;" data-i18n="volunteerSavedCatsTitle">我保存的猫咪档案</h3>
-        <p class="desc" style="margin:0 0 10px;font-size:12px;" data-i18n="volunteerSavedCatsDesc"></p>
-        <div id="volunteerSavedCatsList" style="display:grid;gap:8px;"></div>
-        <p id="volunteerSavedCatsMessage" class="heatmap-note" style="margin-top:8px;"></p>
-      </article>
 
       <article class="glass" style="padding:14px;border-radius:14px;border:1px solid var(--glass-border);">
         <h3 style="margin:0 0 10px;font-size:15px;" data-i18n="volunteerCheckInTitle">喂养打卡</h3>
@@ -2195,6 +2190,20 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.heat/0.2.0/leaflet-heat.js"></script>
 <script>
+  // leaflet-heat throws "getImageData ... width is 0" when it redraws a map whose tab is hidden.
+  // Skip those redraws; the layer draws normally once the tab is shown and the map is resized.
+  (function guardHiddenHeatLayers() {
+    if (!window.L || !L.HeatLayer || !L.HeatLayer.prototype._redraw) return;
+    const redraw = L.HeatLayer.prototype._redraw;
+    L.HeatLayer.prototype._redraw = function () {
+      const size = this._map && this._map.getSize();
+      if (!size || !size.x || !size.y) {
+        this._frame = null;
+        return;
+      }
+      return redraw.apply(this, arguments);
+    };
+  })();
   /** Spring Boot API when UI is on another origin (Butterbase / port 8090 static). Priority: ?api= → localStorage catguardian_api_base → meta catguardian-api-base → window.__CATGUARDIAN_API_BASE__ */
   function tunnelBypassHeaders() {
     try {
@@ -2415,10 +2424,10 @@
       probHealthUnder: "营养不足",
       probHealthSevere: "明显消瘦",
       probHealthInjury: "疑似受伤",
-      triageFeedAutoLabel: "喂食器已记录",
-      triageFeedAutoHint: "日常投喂由定时喂食器计入打卡；本分析不测是否缺粮。",
+      triageFeedAutoLabel: "照片不判断",
+      triageFeedAutoHint: "照片看不出是否缺粮；投喂情况以投喂点打卡为准。",
       dashboardImpactPartial: "部分接口不可用，已用「—」表示缺失项。",
-      dashboardSimpleLine: "已追踪 {cats} 只猫 · {sightings} 个目击记录",
+      dashboardSimpleLine: "已追踪 {cats} 只猫 · 近 30 天 {sightings} 次目击",
       impactViewBtn: "查看影响力",
       impactDetailTitle: "平台影响力",
       impactAsOfPrefix: "截至今天：",
@@ -2432,7 +2441,7 @@
       stepResources: "附近资源",
       analysisIncomplete: "本次分析未完成，请查看上方错误说明或稍后重试。",
       loadingAnalyzingTitle: "AI 正在读图…",
-      heatmapStatPrefix: "近 30 天 · 已追踪",
+      heatmapStatPrefix: "已追踪",
       heatmapStatCatsUnit: "只猫",
       heatmapStatPointsUnit: "个目击点",
       heatmapLoadedShort: "拖动地图可查看目击点详情；点击圆点查看照片与时间。",
@@ -2572,6 +2581,8 @@
       volunteerTitle: "志愿者中心",
       volunteerLead: "登录后仅展示你最近上传的一只猫咪信息。",
       volunteerLogoutBtn: "退出登录",
+      volunteerLoginPrompt: "登录志愿者账号后，可以查看个人档案、附近需要帮助的猫、喂养打卡和徽章。",
+      volunteerLoginBtn: "登录 / 注册",
       volunteerProfileTitle: "志愿者档案",
       volunteerCheckInTitle: "喂养打卡",
       volunteerNearbyTitle: "附近待助猫咪",
@@ -2752,7 +2763,7 @@
       communityMergeOk: "已合并为同一只猫（共 {n} 条记录），可在“个体档案”查看。",
       communityMergeFail: "合并失败：",
       communityMergeAlready: "这些记录已经是同一只猫了。",
-      communityMergeNeedToken: "合并会永久合在一起、无法撤销，所以需要机构或管理员数据令牌：在本地存储设置 catguardian_b_data_token（或 catguardian_admin_data_token）。",
+      communityMergeNeedToken: "合并无法撤销，需要先登录志愿者账号（点上方“加入社区”，或「志愿者」页的“登录 / 注册”）。",
       sterilYes: "已绝育",
       sterilNo: "未绝育",
       sterilUnknown: "绝育情况未知",
@@ -2813,7 +2824,7 @@
       captureAdviceZhTipped: "已剪耳：通常表示已参与 TNR；如需医疗可联系救助机构。",
       captureAdviceZhIntact: "未剪耳：建议了解附近 TNR 资源，安全诱捕后再送机构。",
       captureAdviceZhDefault: "请结合现场观察与下方行动引导安排喂养或救助。",
-      agentOptionalHint: "可选：如需进一步咨询，可使用下方 AI 站长对话。",
+      agentOptionalHint: "可选：如需进一步咨询，可使用上方的 AI 站长对话。",
       abnormalRiskTitle: "检测到异常风险",
       abnormalRiskBody: "已为你展开附近医院/TNR 机构，请尽快联系机构。",
       locRequiredForFeedingSpot: "请先填写地址或定位。",
@@ -2840,7 +2851,7 @@
       aiDeepAnalysisCtaHint: "分析完成后自动连接站长流式对话，可在下方输入框继续提问。",
       aiDeepAnalysisStreaming: "站长正在输入…",
       pythonLoading: "正在请求 Python Agent…",
-      pythonErr: "Python Agent 请求失败：",
+      pythonErr: "AI 站长暂时没有回应，请稍后再试。",
       aiQuickFeed: "需要喂食吗？",
       aiQuickShelter: "附近哪里可以绝育/治疗？",
       aiQuickDanger: "这只猫危险吗？",
@@ -2911,10 +2922,10 @@
       probHealthUnder: "Undernutrition",
       probHealthSevere: "Severely wasted",
       probHealthInjury: "Suspected injury",
-      triageFeedAutoLabel: "Logged by feeder",
-      triageFeedAutoHint: "Routine meals come from scheduled feeders; this photo analysis does not score hunger.",
+      triageFeedAutoLabel: "Not judged from photo",
+      triageFeedAutoHint: "A photo can't show hunger; feeding is tracked through feeding-spot check-ins.",
       dashboardImpactPartial: "Some endpoints failed; missing cells show as —.",
-      dashboardSimpleLine: "Tracking {cats} cats · {sightings} sightings",
+      dashboardSimpleLine: "Tracking {cats} cats · {sightings} sightings in the last 30 days",
       impactViewBtn: "View impact",
       impactDetailTitle: "Platform impact",
       impactAsOfPrefix: "As of today: ",
@@ -3068,6 +3079,8 @@
       volunteerTitle: "Volunteer hub",
       volunteerLead: "After sign-in, only your latest uploaded cat is shown here.",
       volunteerLogoutBtn: "Sign out",
+      volunteerLoginPrompt: "Sign in with a volunteer account to see your profile, cats nearby that need help, feeding check-ins and badges.",
+      volunteerLoginBtn: "Sign in / Register",
       volunteerProfileTitle: "Volunteer Profile",
       volunteerCheckInTitle: "Feeding Check-in",
       volunteerNearbyTitle: "Nearby Cats",
@@ -3248,7 +3261,7 @@
       communityMergeOk: "Merged into one cat ({n} records). See it under Cat profiles.",
       communityMergeFail: "Merge failed: ",
       communityMergeAlready: "These records are already the same cat.",
-      communityMergeNeedToken: "Merging is permanent, so it needs an institution or admin data token: set localStorage catguardian_b_data_token (or catguardian_admin_data_token).",
+      communityMergeNeedToken: "Merging can't be undone, so please log in with a volunteer account first (\"Join the community\" above, or \"Log in / Sign up\" on the Volunteer tab).",
       sterilYes: "Sterilized",
       sterilNo: "Not sterilized",
       sterilUnknown: "Sterilization unknown",
@@ -3309,7 +3322,7 @@
       captureAdviceZhTipped: "Tipped ear: usually indicates TNR; contact a rescue if medical care is needed.",
       captureAdviceZhIntact: "Not tipped: look into nearby TNR; trap safely before transport.",
       captureAdviceZhDefault: "Use on-site observation and the action guide below for feeding or rescue.",
-      agentOptionalHint: "Optional: ask the station lead below if you need more advice.",
+      agentOptionalHint: "Optional: ask the AI station lead above if you need more advice.",
       abnormalRiskTitle: "Abnormal risk detected",
       abnormalRiskBody: "Nearby hospitals/TNR resources are expanded below. Please contact an organization now.",
       locRequiredForFeedingSpot: "Set location first (address or GPS).",
@@ -3336,7 +3349,7 @@
       aiDeepAnalysisCtaHint: "After analysis, the station-lead chat starts automatically. Continue in the input below.",
       aiDeepAnalysisStreaming: "Station lead is typing…",
       pythonLoading: "Calling Python agent…",
-      pythonErr: "Python agent request failed: ",
+      pythonErr: "The AI assistant is not responding right now. Please try again in a moment.",
       aiQuickFeed: "Does this cat need feeding?",
       aiQuickShelter: "Where can I spay/neuter or get treatment nearby?",
       aiQuickDanger: "Is this cat dangerous?",
@@ -3488,8 +3501,8 @@
     }
 
     const loc = impactDashLocale();
-    const cats =
-      impactMetricsCache.distinctCats != null ? Number(impactMetricsCache.distinctCats).toLocaleString(loc) : "—";
+    const catCount = impactMetricsCache.totalCatProfiles != null ? impactMetricsCache.totalCatProfiles : impactMetricsCache.distinctCats;
+    const cats = catCount != null ? Number(catCount).toLocaleString(loc) : "—";
     const sightings30 =
       impactMetricsCache.sightings != null ? Number(impactMetricsCache.sightings).toLocaleString(loc) : "—";
     if (sumLine) sumLine.textContent = t("dashboardSimpleLine").replace("{cats}", cats).replace("{sightings}", sightings30);
@@ -3685,7 +3698,6 @@
       "https://images.unsplash.com/photo-1514888286974-6c03e2ca1dba?auto=format&fit=crop&w=1800&q=80",
       "https://images.unsplash.com/photo-1533738363-b7f9aef128ce?auto=format&fit=crop&w=1800&q=80",
       "https://images.unsplash.com/photo-1573865526739-10659fec78a5?auto=format&fit=crop&w=1800&q=80",
-      "https://images.unsplash.com/photo-1495360010541-f48722b4f7a0?auto=format&fit=crop&w=1800&q=80",
       "https://images.unsplash.com/photo-1561948955-570b270e7c36?auto=format&fit=crop&w=1800&q=80"
     ];
     const withOverlay = (url) => "linear-gradient(rgba(139, 90, 43, 0.30), rgba(139, 90, 43, 0.30)),url(\"" + url + "\")";
@@ -3709,14 +3721,12 @@
   const resultView = document.getElementById("resultView");
   const rawJsonEl = document.getElementById("rawJson");
   const submitBtn = document.getElementById("submitBtn");
-  const findSameCatBtn = document.getElementById("findSameCatBtn");
   const locateBtn = document.getElementById("locateBtn");
   const useAddressBtn = document.getElementById("useAddressBtn");
   const addressInput = document.getElementById("address");
   const latInput = document.getElementById("latitude");
   const lngInput = document.getElementById("longitude");
   const trackingUserIdInput = document.getElementById("trackingUserId");
-  const autoMatchAfterUploadInput = document.getElementById("autoMatchAfterUpload");
   const heatmapCatIdInput = document.getElementById("heatmapCatId");
   const loadHeatmapBtn = document.getElementById("loadHeatmapBtn");
   const heatmapNoteEl = document.getElementById("heatmapNote");
@@ -3773,7 +3783,7 @@
       heatmapNoteEl.textContent = "Leaflet is not loaded.";
       return;
     }
-    heatmapMap = L.map("heatmapMap").setView([37.7749, -122.4194], 12);
+    heatmapMap = L.map("heatmapMap").setView([37.3382, -121.8863], 12);
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution: "&copy; OpenStreetMap contributors"
     }).addTo(heatmapMap);
@@ -4575,6 +4585,9 @@
 
   let uniqueCats = [];
   let activeUniqueCatKey = "";
+  /** A cat opened by archive id that has no community record (seed data, tracking API): shown from its archive. */
+  let archiveOnlyCat = null;
+  let uniqueCatsInFlight = null;
 
   function sterilizationLabel(code) {
     const x = String(code || "").toUpperCase();
@@ -4606,7 +4619,15 @@
     });
   }
 
-  async function loadUniqueCats() {
+  function loadUniqueCats() {
+    // Opening the tab and opening a cat by id both load the list; share one request instead of racing two.
+    if (!uniqueCatsInFlight) {
+      uniqueCatsInFlight = fetchUniqueCats().finally(() => { uniqueCatsInFlight = null; });
+    }
+    return uniqueCatsInFlight;
+  }
+
+  async function fetchUniqueCats() {
     const statusEl = document.getElementById("uniqueCatsStatus");
     if (statusEl) statusEl.textContent = t("uniqueCatsLoading");
     try {
@@ -4634,7 +4655,7 @@
     const grid = document.getElementById("uniqueCatsGrid");
     const detail = document.getElementById("uniqueCatDetail");
     if (!grid) return;
-    const active = activeUniqueCatKey ? uniqueCats.find((c) => c.key === activeUniqueCatKey) : null;
+    const active = activeUniqueCatKey ? findUniqueCatByKey(activeUniqueCatKey) : null;
     if (active) {
       grid.hidden = true;
       if (detail) detail.hidden = false;
@@ -4698,9 +4719,13 @@
       "</div>";
   }
 
+  function findUniqueCatByKey(key) {
+    return uniqueCats.find((c) => c.key === key) || (archiveOnlyCat && archiveOnlyCat.key === key ? archiveOnlyCat : null);
+  }
+
   function showUniqueCat(key) {
     activeUniqueCatKey = key || "";
-    const c = uniqueCats.find((x) => x.key === activeUniqueCatKey);
+    const c = findUniqueCatByKey(activeUniqueCatKey);
     activeCatProfileId = c && c.catId != null ? String(c.catId) : "";
     renderUniqueCats();
     const panel = document.getElementById("panel-cat-profile");
@@ -4713,12 +4738,52 @@
     activeUniqueCatKey = "";
     switchMainTab("panel-cat-profile");
     if (!(await loadUniqueCats())) return;
-    const c = uniqueCats.find((x) => x.catId != null && String(x.catId) === id);
+    // A group's catId is its smallest archive id; links may carry any of the group's ids.
+    const c = uniqueCats.find((x) =>
+      (Array.isArray(x.catIds) ? x.catIds : [x.catId]).some((v) => v != null && String(v) === id));
     if (c) {
       showUniqueCat(c.key);
+      return;
+    }
+    const fromArchive = id ? await fetchArchiveOnlyCat(id) : null;
+    if (fromArchive) {
+      archiveOnlyCat = fromArchive;
+      showUniqueCat(fromArchive.key);
     } else {
       const statusEl = document.getElementById("uniqueCatsStatus");
       if (statusEl) statusEl.textContent = t("catProfileNotFound");
+    }
+  }
+
+  /** The cat archive itself, shaped like a unique cat with no community records. */
+  async function fetchArchiveOnlyCat(id) {
+    try {
+      const r = await fetch(apiFetchUrl("/api/v1/cats/" + encodeURIComponent(id) + "/profile"), {
+        cache: "no-store",
+        credentials: "same-origin",
+        mode: "cors",
+        headers: mergeDataHeaders({ Accept: "application/json" })
+      });
+      if (!r.ok) return null;
+      const p = await r.json();
+      const status = String(p.sterilizationStatus || "").toUpperCase();
+      const lat = Number(p.lastSeenLatitude);
+      const lng = Number(p.lastSeenLongitude);
+      return {
+        key: "archive:" + id,
+        catId: Number(id),
+        catIds: [Number(id)],
+        sterilization: p.earTipped || status === "LIKELY_STERILIZED" ? "TNR_VERIFIED"
+          : status === "NOT_STERILIZED" ? "LIKELY_INTACT" : "UNKNOWN",
+        addressText: Number.isFinite(lat) && Number.isFinite(lng) && (lat || lng) ? lat.toFixed(3) + ", " + lng.toFixed(3) : "",
+        imageUrl: "",
+        recordCount: Number(p.sightingsInWindowDays) || 0,
+        firstSeenAt: p.firstSeenAt || null,
+        lastSeenAt: p.lastSeenAt || null,
+        records: []
+      };
+    } catch (_e) {
+      return null;
     }
   }
 
@@ -5006,13 +5071,13 @@
         cache: "no-store",
         credentials: "same-origin",
         mode: "cors",
-        headers: mergeDataHeaders({ Accept: "application/json", "Content-Type": "application/json" }),
+        headers: Object.assign(mergeDataHeaders({ Accept: "application/json", "Content-Type": "application/json" }), authHeaders()),
         body: JSON.stringify({ assessmentIds: ids })
       });
       const body = await r.json().catch(() => ({}));
       if (!r.ok) {
         const raw = body.detail || body.error || body.message || "HTTP " + r.status;
-        const msg = r.status === 403 ? t("communityMergeNeedToken")
+        const msg = (r.status === 401 || r.status === 403) ? t("communityMergeNeedToken")
           : /already the same cat/i.test(raw) ? t("communityMergeAlready") : raw;
         if (statusEl) statusEl.textContent = t("communityMergeFail") + msg;
         updateCommunityMergeBar();
@@ -5034,7 +5099,7 @@
       return;
     }
     if (!assessmentHeatMap) {
-      assessmentHeatMap = L.map("assessmentHeatMap").setView([37.7749, -122.4194], 11);
+      assessmentHeatMap = L.map("assessmentHeatMap").setView([37.3382, -121.8863], 11);
       L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
         attribution: "&copy; OpenStreetMap contributors"
       }).addTo(assessmentHeatMap);
@@ -5112,7 +5177,7 @@
               escapeHtml(resolveMediaUrl(x.imageUrl)) +
               "' style='width:72px;height:54px;object-fit:cover;border-radius:6px;vertical-align:middle;margin-right:6px;' alt=''>"
             : "";
-          const line = (x.healthStatus || "") + " · " + formatIsoLocal(x.createdAt);
+          const line = (x.healthStatus ? communityStatusLabel(x.healthStatus) : "") + " · " + formatIsoLocal(x.createdAt);
           return (
             "<div style='display:flex;gap:8px;align-items:flex-start;margin-bottom:8px;'>" +
             im +
@@ -5196,17 +5261,26 @@
     }
   }
 
+  function syncVolunteerLoginUi() {
+    const loggedIn = !!readVolunteerToken() && !!readVolunteerUserId();
+    document.getElementById("volunteerMainSimple")?.classList.toggle("hidden", !loggedIn);
+    const out = document.getElementById("volunteerLogoutBtn");
+    if (out) out.style.display = loggedIn ? "" : "none";
+    const prompt = document.getElementById("volunteerLoginPrompt");
+    if (prompt) prompt.style.display = loggedIn ? "none" : "";
+    return loggedIn;
+  }
+
   async function renderVolunteerEntry() {
     const token = readVolunteerToken();
     const uid = readVolunteerUserId();
     const main = document.getElementById("volunteerMainSimple");
-    if (!token && !uid) return;
-    syncReporterUserIdWithVolunteer();
-    if (main) main.classList.remove("hidden");
-    if (!token) {
-      await refreshVolunteerHub();
+    if (!syncVolunteerLoginUi()) {
+      if (token || uid) clearVolunteerSession();
       return;
     }
+    syncReporterUserIdWithVolunteer();
+    if (main) main.classList.remove("hidden");
     try {
       const meResp = await fetch(apiFetchUrl("/api/v1/volunteers/me"), {
         cache: "no-store",
@@ -5214,6 +5288,11 @@
         mode: "cors",
         headers: mergeAuthHeaders({ Accept: "application/json" })
       });
+      if (meResp.status === 401) {  // token expired, or signed with a key the server no longer has
+        clearVolunteerSession();
+        syncVolunteerLoginUi();
+        return;
+      }
       if (!meResp.ok) {
         await refreshVolunteerHub();
         return;
@@ -5256,6 +5335,23 @@
     }
   }
 
+  // Only a server-signed JWT counts as a login (older builds stored a made-up "cg_<id>_<time>" token).
+  function isJwtToken(token) {
+    return typeof token === "string" && /^[\w-]+\.[\w-]+\.[\w-]+$/.test(token.trim());
+  }
+
+  function clearVolunteerSession() {
+    try {
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(AUTH_SESSION_KEY);
+      localStorage.removeItem(VOLUNTEER_ID_KEY);
+      localStorage.removeItem(VOLUNTEER_USER_KEY);
+      sessionStorage.removeItem(AUTH_SESSION_KEY);
+    } catch (_e) {}
+    const inp = document.getElementById("volunteerUserIdInput");
+    if (inp) inp.value = "";
+  }
+
   function readAuthSession() {
     let picked = null;
     try {
@@ -5267,7 +5363,7 @@
       if (!picked) {
         const token = (localStorage.getItem(TOKEN_KEY) || "").trim();
         const uid = (localStorage.getItem(VOLUNTEER_ID_KEY) || localStorage.getItem(VOLUNTEER_USER_KEY) || "").trim();
-        if (token && /^[1-9]\d*$/.test(uid)) {
+        if (isJwtToken(token) && /^[1-9]\d*$/.test(uid)) {
           picked = {
             token: token,
             expiresAt: Date.now() + 24 * 60 * 60 * 1000,
@@ -5276,7 +5372,7 @@
         }
       }
     } catch (_e) {}
-    if (!picked || !picked.token || !picked.user || !picked.user.id) {
+    if (!picked || !isJwtToken(picked.token) || !picked.user || !picked.user.id) {
       return null;
     }
     const exp = Number(picked.expiresAt || 0);
@@ -5293,7 +5389,7 @@
   function readVolunteerToken() {
     try {
       const direct = (localStorage.getItem(TOKEN_KEY) || "").trim();
-      if (direct) return direct;
+      if (isJwtToken(direct)) return direct;
     } catch (_e) {}
     const session = readAuthSession();
     return session && session.token ? String(session.token) : "";
@@ -5325,13 +5421,7 @@
   }
 
   function volunteerLogout() {
-    try {
-      localStorage.removeItem(TOKEN_KEY);
-      localStorage.removeItem(AUTH_SESSION_KEY);
-      localStorage.removeItem(VOLUNTEER_ID_KEY);
-      localStorage.removeItem(VOLUNTEER_USER_KEY);
-      sessionStorage.removeItem(AUTH_SESSION_KEY);
-    } catch (_e) {}
+    clearVolunteerSession();
     window.location.href = "/auth";
   }
 
@@ -5374,18 +5464,12 @@
   }
 
   function readVolunteerUserId() {
-    const rawInput = (document.getElementById("volunteerUserIdInput") && document.getElementById("volunteerUserIdInput").value || "").trim();
-    if (/^[1-9]\d*$/.test(rawInput)) return rawInput;
+    // The volunteer is whoever the login token belongs to; the server checks the token on every volunteer call.
     const session = readAuthSession();
     if (session && session.user && /^[1-9]\d*$/.test(String(session.user.id || ""))) {
       return String(session.user.id);
     }
-    try {
-      const ls = (localStorage.getItem(VOLUNTEER_ID_KEY) || localStorage.getItem(VOLUNTEER_USER_KEY) || "").trim();
-      return /^[1-9]\d*$/.test(ls) ? ls : "";
-    } catch (_e) {
-      return "";
-    }
+    return "";
   }
 
   function volunteerFormatInstant(iso) {
@@ -5654,8 +5738,7 @@
       volunteerLoadLeaderboard(),
       volunteerLoadBadges(),
       volunteerLoadRecords(),
-      volunteerLoadMyLatestCat(),
-      volunteerLoadSavedCats()
+      volunteerLoadMyLatestCat()
     ]);
   }
 
@@ -6083,109 +6166,6 @@
     }
   }
 
-  async function volunteerLoadSavedCats() {
-    const uid = readVolunteerUserId();
-    const listEl = document.getElementById("volunteerSavedCatsList");
-    const msgEl = document.getElementById("volunteerSavedCatsMessage");
-    if (!uid) {
-      if (listEl) listEl.innerHTML = "";
-      if (msgEl) msgEl.textContent = t("volunteerNeedUserId");
-      return;
-    }
-    try {
-      const r = await fetch(apiFetchUrl("/api/v1/volunteers/me/saved-cats?userId=" + encodeURIComponent(uid)), {
-        cache: "no-store",
-        credentials: "same-origin",
-        mode: "cors",
-        headers: mergeAuthHeaders({ Accept: "application/json" })
-      });
-      const txt = await r.text();
-      if (!r.ok) {
-        if (listEl) listEl.innerHTML = "";
-        if (msgEl) msgEl.textContent = volunteerFetchFailMessage(r, txt);
-        return;
-      }
-      const j = txt ? JSON.parse(txt) : [];
-      if (!Array.isArray(j) || !j.length) {
-        if (listEl) listEl.innerHTML = "";
-        if (msgEl) msgEl.textContent = t("volunteerSavedCatsEmpty");
-        return;
-      }
-      if (msgEl) msgEl.textContent = "";
-      const html = j
-        .map((row) => {
-          const snap = row.snapshot && typeof row.snapshot === "object" ? row.snapshot : {};
-          const prof = snap.profile && typeof snap.profile === "object" ? snap.profile : {};
-          const nm =
-            prof.displayName && String(prof.displayName).trim()
-              ? escapeHtml(String(prof.displayName).trim())
-              : escapeHtml(t("volunteerCatFallback").replace("{id}", String(row.catId != null ? row.catId : "—")));
-          const when = row.savedAt ? formatIsoLocal(row.savedAt) : "—";
-          const cid = String(row.catId != null ? row.catId : "").replace(/[^\d]/g, "");
-          return (
-            "<div class='volunteer-record-card'>" +
-              "<div style='font-weight:700;'>" +
-              nm +
-              "</div>" +
-              "<div style='margin-top:6px;color:var(--muted);font-size:12px;'>ID " +
-              escapeHtml(cid) +
-              "</div>" +
-              "<div style='margin-top:6px;color:var(--muted);font-size:12px;'>" +
-              escapeHtml(t("volunteerSavedCatsSavedAt")) +
-              " · " +
-              escapeHtml(when) +
-              "</div>" +
-              "<div style='margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;'>" +
-              "<button type='button' class='btn secondary' style='padding:6px 10px;width:auto;' data-vol-open-saved='" +
-              escapeHtml(cid) +
-              "'>" +
-              escapeHtml(t("volunteerSavedCatsOpen")) +
-              "</button>" +
-              "<button type='button' class='btn secondary' style='padding:6px 10px;width:auto;' data-vol-remove-saved='" +
-              escapeHtml(cid) +
-              "'>" +
-              escapeHtml(t("volunteerSavedCatsRemove")) +
-              "</button>" +
-              "</div></div>"
-          );
-        })
-        .join("");
-      if (listEl) {
-        listEl.innerHTML = html;
-        listEl.querySelectorAll("[data-vol-open-saved]").forEach((b) => {
-          b.addEventListener("click", () => openCatProfileById(b.getAttribute("data-vol-open-saved")));
-        });
-        listEl.querySelectorAll("[data-vol-remove-saved]").forEach((b) => {
-          b.addEventListener("click", async () => {
-            const cid = (b.getAttribute("data-vol-remove-saved") || "").trim();
-            if (!/^[1-9]\d*$/.test(cid)) return;
-            try {
-              const rx = await fetch(
-                apiFetchUrl("/api/v1/volunteers/me/saved-cats/" + encodeURIComponent(cid) + "?userId=" + encodeURIComponent(uid)),
-                {
-                  method: "DELETE",
-                  cache: "no-store",
-                  credentials: "same-origin",
-                  mode: "cors",
-                  headers: mergeAuthHeaders({ Accept: "application/json" })
-                }
-              );
-              if (!rx.ok && msgEl) {
-                const delTxt = await rx.text().catch(() => "");
-                msgEl.textContent = volunteerFetchFailMessage(rx, delTxt);
-              } else await volunteerLoadSavedCats();
-            } catch (_e2) {
-              if (msgEl) msgEl.textContent = volunteerCatchLoadMessage();
-            }
-          });
-        });
-      }
-    } catch (_e) {
-      if (listEl) listEl.innerHTML = "";
-      if (msgEl) msgEl.textContent = volunteerCatchLoadMessage();
-    }
-  }
-
   async function volunteerDoCheckIn() {
     const uid = readVolunteerUserId();
     const st = document.getElementById("volunteerCheckInStatus");
@@ -6509,106 +6489,6 @@
     return { lat, lng };
   }
 
-  async function findSameCatFromCurrentPhoto() {
-    const imageInput = document.getElementById("image");
-    const file = imageInput.files && imageInput.files[0];
-    if (!file) {
-      statusEl.textContent = t("sameCatNeedImage");
-      statusEl.className = "status error";
-      return null;
-    }
-    if (lastAssessmentTracking && lastAssessmentTracking.sightingId != null) {
-      const hid = lastAssessmentTracking.catId != null
-        ? lastAssessmentTracking.catId
-        : lastAssessmentTracking.suggestedCatId;
-      if (hid != null) {
-        heatmapCatIdInput.value = String(hid);
-        await loadHeatmap();
-        statusEl.textContent = t("sameCatSkipDup");
-        statusEl.className = "status success";
-        return lastAssessmentTracking;
-      }
-    }
-    const reporterUserId = Number((trackingUserIdInput.value || "").trim());
-    if (!Number.isInteger(reporterUserId) || reporterUserId <= 0) {
-      statusEl.textContent = t("sameCatNeedUser");
-      statusEl.className = "status error";
-      return null;
-    }
-    const coords = await resolveCoordinatesForTracking();
-    if (!coords) {
-      statusEl.textContent = t("sameCatNeedLoc");
-      statusEl.className = "status error";
-      return null;
-    }
-
-    statusEl.textContent = t("sameCatSearching");
-    statusEl.className = "status";
-
-    var uploadFile;
-    try {
-      if (isHeicLikeImageFile(file)) {
-        statusEl.textContent = t("heicConverting");
-      }
-      uploadFile = await ensureUploadableImageFile(file);
-    } catch (convErr) {
-      var cmsg = convErr && convErr.message ? String(convErr.message) : String(convErr);
-      if (cmsg.indexOf("heic2any script") >= 0) {
-        statusEl.textContent = t("heicScriptFail");
-      } else {
-        statusEl.textContent = t("heicConvertFail") + cmsg;
-      }
-      statusEl.className = "status error";
-      return null;
-    }
-
-    const formData = new FormData();
-    formData.append("reporterUserId", String(reporterUserId));
-    formData.append("image", uploadFile);
-    formData.append("latitude", String(coords.lat));
-    formData.append("longitude", String(coords.lng));
-    if (addressInput.value) {
-      formData.append("addressText", addressInput.value);
-    }
-
-    const candidates = ["/api/v1/sightings/upload", "/api/v1/tracking/sightings/upload"];
-    let payload = null;
-    let lastErr = "";
-    for (const url of candidates) {
-      const response = await fetch(apiFetchUrl(url), {
-        method: "POST",
-        body: formData
-      });
-      const upText = await response.text();
-      if (!response.ok) {
-        lastErr = "HTTP " + response.status + " @ " + url + " " + upText.slice(0, 300);
-        continue;
-      }
-      try {
-        payload = JSON.parse(upText);
-      } catch (_parseErr) {
-        lastErr = "invalid JSON @ " + url;
-        continue;
-      }
-      break;
-    }
-    if (!payload) {
-      throw new Error(lastErr || "upload endpoint unavailable");
-    }
-
-    const matchedCatId = payload.catId || payload.suggestedCatId;
-    if (!matchedCatId) {
-      statusEl.textContent = t("sameCatNoId");
-      statusEl.className = "status";
-      return payload;
-    }
-    heatmapCatIdInput.value = String(matchedCatId);
-    await loadHeatmap();
-    statusEl.textContent = t("sameCatFound") + matchedCatId + " · " + (payload.dedupStatus || "");
-    statusEl.className = "status success";
-    return payload;
-  }
-
   function buildDirectoryDetailUrl(kind, entryId, refLat, refLng) {
     const q = new URLSearchParams();
     q.set("type", kind);
@@ -6925,8 +6805,17 @@
     return null;
   }
 
+  /** Answer in the language the question was typed in; fall back to the page language when it can't tell. */
+  function replyLanguageFor(message) {
+    const m = String(message || "");
+    if (/[\u3400-\u9fff]/.test(m)) return "zh";
+    if ((m.match(/[A-Za-z]/g) || []).length >= 3) return "en";
+    return lang;
+  }
+
   function buildPythonAgentStreamBody(userMessage, extra) {
     const geo = readGeoForPythonAgent();
+    const replyLang = replyLanguageFor(userMessage);
     // 与 FastAPI ChatStreamRequest 对齐：始终带 lat/lng 键（无坐标时为 null）
     const body = {
       message: userMessage,
@@ -6935,7 +6824,7 @@
       need_nearby: !!(extra && extra.need_nearby),
       history: extra && Array.isArray(extra.history) ? extra.history : [],
       locale: lang,
-      output_language: lang
+      output_language: replyLang
     };
     const vidRaw = (function () {
       const vEl = document.getElementById("volunteerUserIdInput");
@@ -7079,10 +6968,11 @@
   }
 
   function pythonAgentFailCardHtml(msg) {
+    console.warn("AI analysis failed:", msg);  // visitors see a plain message
     return (
       "<section class='step-card' style='margin-top:14px;border-color:rgba(248,113,113,0.45)'>" +
       "<div class='step-head'><span class='step-num'>!</span><h3>" + escapeHtml(t("aiDeepAnalysisTitle")) + "</h3></div>" +
-      "<p class='meta-line' style='color:var(--danger)'>" + escapeHtml(t("pythonErr")) + escapeHtml(msg) + "</p>" +
+      "<p class='meta-line' style='color:var(--danger)'>" + escapeHtml(t("pythonErr")) + "</p>" +
       "</section>"
     );
   }
@@ -7443,7 +7333,8 @@
         }
       } catch (streamErr) {
         const msg = streamErr && streamErr.message ? streamErr.message : String(streamErr);
-        bubble.innerHTML = escapeHtml(t("pythonErr") + msg);
+        console.warn("AI chat failed:", msg);  // details for debugging; visitors see a plain message
+        bubble.innerHTML = escapeHtml(t("pythonErr"));
       }
       thread.scrollTop = thread.scrollHeight;
     }
@@ -7689,7 +7580,7 @@
     const guidanceShowsTnr = !!(ag.showTnrNearby && Array.isArray(ag.tnrSheltersNearby) && ag.tnrSheltersNearby.length);
 
     const feedTriageInner = hasHealthScores
-      ? "<span class='chip ok'>" + escapeHtml(t("triageFeedAutoLabel")) + "</span><div class='meta-line' style='font-size:12px;margin-top:6px'>" + escapeHtml(t("triageFeedAutoHint")) + "</div>"
+      ? "<span class='chip'>" + escapeHtml(t("triageFeedAutoLabel")) + "</span><div class='meta-line' style='font-size:12px;margin-top:6px'>" + escapeHtml(t("triageFeedAutoHint")) + "</div>"
       : yesNoChip(needFeeding);
     const legacyProbBars =
       "<div class='bar-row'><span>" + t("probSick") + "</span><div class='bar'><span style='width:" + sickPct + "%'></span></div><span>" + sickPct + "%</span></div>" +
@@ -8142,25 +8033,6 @@
         }
       }
 
-      if (response.ok && isAssessmentPayload(parsed) && autoMatchAfterUploadInput.checked) {
-        const tm = parsed.trackingMatch;
-        if (tm && (tm.catId != null || tm.suggestedCatId != null)) {
-          const heatId = tm.catId != null ? tm.catId : tm.suggestedCatId;
-          heatmapCatIdInput.value = String(heatId);
-          try {
-            await loadHeatmap();
-          } catch (hmErr) {
-            console.warn(hmErr);
-          }
-        } else {
-          try {
-            await findSameCatFromCurrentPhoto();
-          } catch (sameErr) {
-            statusEl.textContent = t("sameCatFail") + (sameErr && sameErr.message ? sameErr.message : String(sameErr));
-            statusEl.className = "status error";
-          }
-        }
-      }
     } catch (err) {
       lastAssessmentTracking = null;
       const msg = err && err.message ? err.message : String(err);
@@ -8215,7 +8087,15 @@
       renderAssessmentHeatmap();
     });
   });
-  document.getElementById("communityMergeModeBtn")?.addEventListener("click", () => setCommunityMergeMode(true));
+  document.getElementById("communityMergeModeBtn")?.addEventListener("click", () => {
+    const hasDataToken = Object.keys(dataAccessHeaders()).length > 0;
+    if (!readVolunteerToken() && !hasDataToken) {
+      const statusEl = document.getElementById("communityStatus");
+      if (statusEl) statusEl.textContent = t("communityMergeNeedToken");
+      return;
+    }
+    setCommunityMergeMode(true);
+  });
   document.getElementById("communityMergeCancelBtn")?.addEventListener("click", () => setCommunityMergeMode(false));
   document.getElementById("communityMergeConfirmBtn")?.addEventListener("click", () => mergeCommunityPicked());
   document.getElementById("uniqueCatBackBtn")?.addEventListener("click", () => showUniqueCat(""));
@@ -8262,8 +8142,16 @@
   } catch (_e) {}
 
   try {
-    // 刷新后固定打开「上传/分析」分栏（不再从 ?panel= 恢复上次 tab，避免 F5 仍停在社区/热力图等）
-    switchMainTab("panel-upload");
+    // 默认打开「上传/分析」。只有链接明确带 ?panel=（如登录后跳到 /?panel=panel-volunteer）时才打开对应分栏，
+    // 打开后把参数从地址栏去掉，F5 仍回到「上传/分析」。
+    const url = new URL(window.location.href);
+    const wanted = url.searchParams.get("panel") || "";
+    const known = ["panel-upload", "panel-community", "panel-volunteer", "panel-assessment-map", "panel-cat-profile"];
+    switchMainTab(known.includes(wanted) ? wanted : "panel-upload");
+    if (wanted) {
+      url.searchParams.delete("panel");
+      history.replaceState(null, "", url.pathname + url.search + url.hash);
+    }
   } catch (_e) {}
 
   initHeatmapMap();
@@ -8343,14 +8231,6 @@
       openCatProfileById(hid);
     });
   }
-  findSameCatBtn.addEventListener("click", async () => {
-    try {
-      await findSameCatFromCurrentPhoto();
-    } catch (err) {
-      statusEl.textContent = t("sameCatFail") + (err && err.message ? err.message : String(err));
-      statusEl.className = "status error";
-    }
-  });
 
   (function wireVolunteerHub() {
     document.getElementById("volunteerReloadMineBtn")?.addEventListener("click", () => {

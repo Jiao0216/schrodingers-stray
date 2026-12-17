@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="catguardian-api-base" content="">
-  <link rel="icon" href="data:,">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%90%BE%3C/text%3E%3C/svg%3E">
   <title>Community Login / Register</title>
   <style>
     :root {
@@ -293,20 +293,32 @@
       if (rememberLine && rememberLine.lastChild) {
         rememberLine.lastChild.textContent = " " + t("labelRemember");
       }
+      const nameHint = document.getElementById("regNameHint");
+      if (nameHint && nameHint.textContent) {
+        nameHint.textContent = nicknameTaken ? t("nicknameTaken") : t("nicknameAvailable");
+      }
       setMode(isLogin);
     }
+    function isJwt(token) {
+      return typeof token === "string" && /^[\w-]+\.[\w-]+\.[\w-]+$/.test(token);
+    }
     function buildAuthSession(user, rememberMe) {
+      // The token is the signed JWT from the server; the server decides who it belongs to and when it expires.
       const now = Date.now();
       const ttlMs = rememberMe ? (30 * 24 * 60 * 60 * 1000) : (24 * 60 * 60 * 1000);
+      const serverExp = Number(user.expiresAt || 0);
       return {
-        token: "cg_" + String(user.id) + "_" + now,
+        token: String(user.token || ""),
         rememberMe: !!rememberMe,
-        expiresAt: now + ttlMs,
+        expiresAt: serverExp > 0 ? Math.min(serverExp, now + ttlMs) : now + ttlMs,
         user: { id: user.id, email: user.email || "", displayName: user.displayName || "" }
       };
     }
     function persistSession(user, rememberMe) {
       const session = buildAuthSession(user, rememberMe);
+      if (!isJwt(session.token)) {
+        throw new Error("login response has no token");
+      }
       try {
         localStorage.setItem(VOLUNTEER_KEY, String(user.id));
         localStorage.setItem(VOLUNTEER_ID_KEY, String(user.id));
@@ -327,18 +339,13 @@
       const local = readJsonSafe(localStorage, AUTH_KEY);
       const sess = readJsonSafe(sessionStorage, AUTH_KEY);
       const picked = local || sess;
-      if (!picked || !picked.token || !picked.user || !picked.user.id) return null;
+      if (!picked || !isJwt(picked.token) || !picked.user || !picked.user.id) return null;
       if (Number(picked.expiresAt || 0) <= Date.now()) return null;
       return picked;
     }
     function hasLoggedInState() {
       const s = readAuthSession();
-      if (s && s.user && s.user.id != null) return true;
-      try {
-        const token = (localStorage.getItem(TOKEN_KEY) || "").trim();
-        const vid = (localStorage.getItem(VOLUNTEER_ID_KEY) || localStorage.getItem(VOLUNTEER_KEY) || "").trim();
-        return !!token && /^[1-9]\d*$/.test(vid);
-      } catch (_e) { return false; }
+      return !!(s && s.user && s.user.id != null);
     }
     function hydrateRememberMe() {
       const session = readAuthSession();
@@ -357,7 +364,7 @@
         u.searchParams.set("displayName", name);
         const r = await fetch(u.toString(), {
           method: "POST",
-          credentials: "omit",
+          credentials: "same-origin",
           mode: "cors",
           headers: mergeFetchHeaders({ Accept: "application/json" })
         });
@@ -387,7 +394,7 @@
         for (const p of paths) {
           const u = new URL(apiUrl(p));
           u.searchParams.set("email", email);
-          const r = await fetch(u.toString(), { method: "POST", credentials: "omit", mode: "cors", headers: mergeFetchHeaders({ Accept: "application/json" }) });
+          const r = await fetch(u.toString(), { method: "POST", credentials: "same-origin", mode: "cors", headers: mergeFetchHeaders({ Accept: "application/json" }) });
           if (r.ok) {
             ok = true;
             break;
@@ -415,7 +422,7 @@
             method: "POST",
             headers: mergeFetchHeaders({ "Content-Type": "application/json", Accept: "application/json" }),
             body: JSON.stringify({ email }),
-            credentials: "omit",
+            credentials: "same-origin",
             mode: "cors"
           });
           if (r.ok) {
@@ -441,7 +448,7 @@
           method: "POST",
           headers: mergeFetchHeaders({ "Content-Type": "application/json", Accept: "application/json" }),
           body: JSON.stringify({ email, password }),
-          credentials: "omit",
+          credentials: "same-origin",
           mode: "cors"
         });
         const txt = await r.text();
@@ -469,7 +476,7 @@
           method: "POST",
           headers: mergeFetchHeaders({ "Content-Type": "application/json", Accept: "application/json" }),
           body: JSON.stringify({ email, displayName, password, verificationCode }),
-          credentials: "omit",
+          credentials: "same-origin",
           mode: "cors"
         });
         const txt = await r.text();

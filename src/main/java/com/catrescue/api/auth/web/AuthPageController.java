@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 @Controller
 public class AuthPageController {
 
-    @GetMapping("/auth")
+    @GetMapping({"/auth", "/auth/"})
     public String authPage() {
         return "redirect:/auth/index.html";
     }

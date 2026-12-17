@@ -3,11 +3,12 @@ package com.catrescue.api.service;
 import com.catrescue.api.dto.PlatformStatsResponse;
 import com.catrescue.api.persistence.AssessmentJpaRepository;
 import com.catrescue.api.tracking.domain.DedupStatus;
-import com.catrescue.api.tracking.domain.SterilizationStatus;
 import com.catrescue.api.tracking.repository.CatJpaRepository;
 import com.catrescue.api.tracking.repository.FeedingStationDispenseLogJpaRepository;
 import com.catrescue.api.tracking.repository.SightingJpaRepository;
+import com.catrescue.api.tracking.dto.UniqueCatDto;
 import com.catrescue.api.tracking.service.CatHeatmapService;
+import com.catrescue.api.tracking.service.CatIdentityService;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -25,13 +26,16 @@ public class PlatformStatsService {
     private final SightingJpaRepository sightingJpaRepository;
     private final FeedingStationDispenseLogJpaRepository feedingStationDispenseLogJpaRepository;
     private final CatJpaRepository catJpaRepository;
+    private final CatIdentityService catIdentityService;
 
     public PlatformStatsService(
             AssessmentJpaRepository assessmentJpaRepository,
             SightingJpaRepository sightingJpaRepository,
             FeedingStationDispenseLogJpaRepository feedingStationDispenseLogJpaRepository,
-            CatJpaRepository catJpaRepository
+            CatJpaRepository catJpaRepository,
+            CatIdentityService catIdentityService
     ) {
+        this.catIdentityService = catIdentityService;
         this.assessmentJpaRepository = assessmentJpaRepository;
         this.sightingJpaRepository = sightingJpaRepository;
         this.feedingStationDispenseLogJpaRepository = feedingStationDispenseLogJpaRepository;
@@ -48,12 +52,13 @@ public class PlatformStatsService {
         Instant startOfToday = ZonedDateTime.now(PLATFORM_DAY_ZONE).toLocalDate().atStartOfDay(PLATFORM_DAY_ZONE).toInstant();
         long todayDispenses = feedingStationDispenseLogJpaRepository.countScheduledSince(startOfToday);
 
-        long totalCatProfiles = catJpaRepository.count();
+        // Same cats and the same sterilized rule as the 个体档案 tab, so the dialog and the tab never disagree.
+        List<UniqueCatDto> cats = catIdentityService.uniqueCats();
+        long totalCatProfiles = cats.size();
         long totalSightings = sightingJpaRepository.count();
         long distinctDupCats =
                 sightingJpaRepository.countDistinctCatIdByDedupStatus(DedupStatus.CONFIRMED_DUPLICATE);
-        long catsPendingTnr = catJpaRepository.countBySterilizationStatusIn(
-                List.of(SterilizationStatus.UNKNOWN, SterilizationStatus.NOT_STERILIZED));
+        long catsPendingTnr = cats.stream().filter(c -> !"TNR_VERIFIED".equals(c.sterilization())).count();
 
         return new PlatformStatsResponse(
                 totalAssessments,

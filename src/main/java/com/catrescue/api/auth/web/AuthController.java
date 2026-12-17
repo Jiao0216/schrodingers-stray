@@ -12,7 +12,9 @@ import com.catrescue.api.auth.service.AuthService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -39,6 +41,11 @@ public class AuthController {
     @PostMapping("/login")
     public AuthUserResponse login(@Valid @RequestBody AuthLoginRequest body) {
         return authService.login(body);
+    }
+
+    @GetMapping({"/me", "/me/"})
+    public AuthUserResponse me(@RequestHeader(value = "Authorization", required = false) String authorization) {
+        return authService.me(authorization);
     }
 
     @PostMapping("/email-exists")

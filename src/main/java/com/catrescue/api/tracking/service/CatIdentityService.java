@@ -171,8 +171,9 @@ public class CatIdentityService {
 
     static UniqueCatDto toUniqueCat(List<AssessmentListItemDto> records) {
         AssessmentListItemDto oldest = records.get(records.size() - 1);
-        Long catId = records.stream().map(AssessmentListItemDto::catId).filter(Objects::nonNull)
-                .min(Long::compare).orElse(null);
+        List<Long> catIds = records.stream().map(AssessmentListItemDto::catId).filter(Objects::nonNull)
+                .distinct().sorted().toList();
+        Long catId = catIds.isEmpty() ? null : catIds.get(0);
         String address = records.stream().map(AssessmentListItemDto::addressText)
                 .filter(a -> a != null && !a.isBlank()).findFirst().orElse(null);
         String image = records.stream().map(AssessmentListItemDto::imageUrl)
@@ -180,6 +181,7 @@ public class CatIdentityService {
         return new UniqueCatDto(
                 String.valueOf(oldest.identityClusterId() != null ? oldest.identityClusterId() : oldest.id()),
                 catId,
+                catIds,
                 sterilization(records),
                 address,
                 image,
@@ -228,7 +230,10 @@ public class CatIdentityService {
             Map<String, Object> s = src.get(0);
             Map<String, Object> t = tgt.get(0);
             boolean sourceSeenLater = later(s.get("last_seen_at"), t.get("last_seen_at"));
-            String status = String.valueOf(t.get("sterilization_status"));
+            String status = mergedSterilization(s, t);
+            // Keep the confidence of the cat whose status won; none when the status came from an ear tip alone.
+            Object confidence = status.equals(String.valueOf(t.get("sterilization_status"))) ? t.get("sterilization_confidence")
+                    : status.equals(String.valueOf(s.get("sterilization_status"))) ? s.get("sterilization_confidence") : null;
             jdbc.update("UPDATE cats SET display_name = ?, coat_color = ?, pattern_type = ?, body_size = ?, "
                             + "special_features = ?, sterilization_status = ?, sterilization_confidence = ?, "
                             + "ear_tipped = ?, created_by_user_id = ?, first_seen_at = ?, last_seen_at = ?, "
@@ -238,9 +243,9 @@ public class CatIdentityService {
                     firstNonNull(t, s, "pattern_type"),
                     firstNonNull(t, s, "body_size"),
                     firstNonNull(t, s, "special_features"),
-                    UNKNOWN.equals(status) ? s.get("sterilization_status") : status,
-                    firstNonNull(t, s, "sterilization_confidence"),
-                    truthy(t.get("ear_tipped")) || truthy(s.get("ear_tipped")),
+                    status,
+                    confidence,
+                    "LIKELY_STERILIZED".equals(status),
                     firstNonNull(t, s, "created_by_user_id"),
                     later(t.get("first_seen_at"), s.get("first_seen_at")) ? s.get("first_seen_at") : t.get("first_seen_at"),
                     (sourceSeenLater ? s : t).get("last_seen_at"),
@@ -250,6 +255,24 @@ public class CatIdentityService {
                     target);
         }
         jdbc.update("DELETE FROM cats WHERE id = ?", source);
+    }
+
+    /**
+     * Same rule as {@link #sterilization}: an ear tip or sterilization seen on either cat wins, then "not sterilized",
+     * then unknown. Status and {@code ear_tipped} are set together so the merged cat never says both.
+     */
+    static String mergedSterilization(Map<String, Object> a, Map<String, Object> b) {
+        boolean sterilized = truthy(a.get("ear_tipped")) || truthy(b.get("ear_tipped"))
+                || "LIKELY_STERILIZED".equals(String.valueOf(a.get("sterilization_status")))
+                || "LIKELY_STERILIZED".equals(String.valueOf(b.get("sterilization_status")));
+        if (sterilized) {
+            return "LIKELY_STERILIZED";
+        }
+        if ("NOT_STERILIZED".equals(String.valueOf(a.get("sterilization_status")))
+                || "NOT_STERILIZED".equals(String.valueOf(b.get("sterilization_status")))) {
+            return "NOT_STERILIZED";
+        }
+        return UNKNOWN;
     }
 
     /** First / last seen of the cat cover all of its sightings, including ones attached by this merge. */
