@@ -2,7 +2,7 @@
 LangGraph 站长 Agent：OpenAI 底座 + 与 Demo 脚本对齐的四类能力路由。
 
 - 工具调用（真实数据）→ Spring Boot REST，对应概念名如 get_cat_count_nearby / get_feeders_nearby 等
-- 联网搜索 → OPENAI_HOSPITAL_SEARCH_MODEL（默认 gpt-4o-mini-search-preview）；可选后续接 Tavily
+- 联网搜索 → OPENAI_HOSPITAL_SEARCH_MODEL（默认 gpt-5-search-api；gpt-4o-mini-search-preview 已下线）；可选后续接 Tavily
 - 知识库 RAG → cat-agent/knowledge/*.md 轻量摘录注入「科普」节点
 - 多模态照片分析 → 仍由 Java 评估管线完成；对话仅消费 assessment_context
 
@@ -91,7 +91,7 @@ llm = ChatOpenAI(
 API_BASE = os.getenv("CAT_RESCUE_API_BASE", "http://127.0.0.1:8090").rstrip("/")
 
 _HOSPITAL_SEARCH_MODEL = (
-    os.getenv("OPENAI_HOSPITAL_SEARCH_MODEL", "gpt-4o-mini-search-preview").strip() or "gpt-4o-mini-search-preview"
+    os.getenv("OPENAI_HOSPITAL_SEARCH_MODEL", "gpt-5-search-api").strip() or "gpt-5-search-api"
 )
 
 _KNOWLEDGE_DIR = Path(__file__).resolve().parent / "knowledge"
@@ -1110,10 +1110,19 @@ async def web_search_node(state: AgentState) -> dict[str, Any]:
             )
 
     client = AsyncOpenAI(api_key=_openai_api_key(), base_url=_normalize_openai_base_url())
-    resp = await client.chat.completions.create(
-        model=_HOSPITAL_SEARCH_MODEL,
-        messages=[{"role": "user", "content": prompt}],
-    )
+    try:
+        resp = await client.chat.completions.create(
+            model=_HOSPITAL_SEARCH_MODEL,
+            messages=[{"role": "user", "content": prompt}],
+        )
+    except Exception as exc:  # retired model, quota, network: say so plainly instead of showing the provider error
+        logger.warning("web search with %s failed: %s", _HOSPITAL_SEARCH_MODEL, exc)
+        if lang == "en":
+            text = ("Web search is unavailable right now. Try \"nearby TNR / vet\" with your location turned on, "
+                    "which uses the built-in directory instead, or ask again in a moment.")
+        else:
+            text = "联网搜索暂时不可用。可以打开定位后问「附近的绝育/医院」，会改用内置的机构目录；或稍后再试。"
+        return {"final_text": text, "shelter_cards": []}
     choice = resp.choices[0].message
     raw = (choice.content or "").strip()
     if lang == "en":

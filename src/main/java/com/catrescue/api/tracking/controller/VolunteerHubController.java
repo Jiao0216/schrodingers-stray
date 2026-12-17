@@ -1,5 +1,6 @@
 package com.catrescue.api.tracking.controller;
 
+import com.catrescue.api.auth.service.JwtService;
 import com.catrescue.api.security.data.DataAccessResolver;
 import com.catrescue.api.security.data.DataMaskingService;
 import com.catrescue.api.tracking.dto.CatShareStoryDto;
@@ -19,8 +20,6 @@ import com.catrescue.api.tracking.dto.VolunteerSavedCatEntryDto;
 import com.catrescue.api.tracking.dto.VolunteerStatsResponse;
 import com.catrescue.api.tracking.persistence.UserEntity;
 import com.catrescue.api.tracking.service.VolunteerHubService;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -42,7 +41,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
 
@@ -51,17 +49,19 @@ import java.util.Optional;
 @CrossOrigin(origins = "*")
 @RequestMapping("/api/v1/volunteers")
 public class VolunteerHubController {
-    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     private final VolunteerHubService volunteerHubService;
     private final DataAccessResolver dataAccessResolver;
     private final DataMaskingService dataMaskingService;
+    private final JwtService jwtService;
 
     public VolunteerHubController(
             VolunteerHubService volunteerHubService,
             DataAccessResolver dataAccessResolver,
-            DataMaskingService dataMaskingService
+            DataMaskingService dataMaskingService,
+            JwtService jwtService
     ) {
+        this.jwtService = jwtService;
         this.volunteerHubService = volunteerHubService;
         this.dataAccessResolver = dataAccessResolver;
         this.dataMaskingService = dataMaskingService;
@@ -75,67 +75,90 @@ public class VolunteerHubController {
     }
 
     @GetMapping("/profile")
-    public VolunteerProfileResponse profile(@RequestParam @Positive long userId) {
+    public VolunteerProfileResponse profile(@RequestParam @Positive long userId,
+            @RequestHeader(value = "Authorization", required = false) String authorization
+    ) {
+        jwtService.requireSelf(authorization, userId);
         return volunteerHubService.getProfile(userId);
     }
 
     @GetMapping({"/me", "/me/"})
     public VolunteerProfileResponse me(@RequestHeader(value = "Authorization", required = false) String authorization) {
-        long userId = parseUserIdFromToken(authorization);
+        long userId = jwtService.requireUserId(authorization);
         return volunteerHubService.getProfile(userId);
     }
 
     @PatchMapping("/profile")
     public VolunteerProfileResponse patchProfile(
             @RequestParam @Positive long userId,
+            @RequestHeader(value = "Authorization", required = false) String authorization,
             @Valid @RequestBody PatchVolunteerProfileRequest body
     ) {
+        jwtService.requireSelf(authorization, userId);
         return volunteerHubService.patchProfile(userId, body);
     }
 
     @GetMapping("/me/rescue-records")
     public List<VolunteerRescueRecordDto> rescueRecords(
             @RequestParam @Positive long userId,
+            @RequestHeader(value = "Authorization", required = false) String authorization,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(50) int size
     ) {
+        jwtService.requireSelf(authorization, userId);
         return volunteerHubService.listRescueRecords(userId, page, size);
     }
 
     @GetMapping({"/me/cats-created", "/me/cats-created/"})
-    public List<VolunteerCreatedCatDto> catsCreatedByVolunteer(@RequestParam @Positive long userId) {
+    public List<VolunteerCreatedCatDto> catsCreatedByVolunteer(@RequestParam @Positive long userId,
+            @RequestHeader(value = "Authorization", required = false) String authorization
+    ) {
+        jwtService.requireSelf(authorization, userId);
         return volunteerHubService.listCatsCreatedByVolunteer(userId);
     }
 
     @PostMapping({"/me/saved-cats", "/me/saved-cats/"})
     public VolunteerSavedCatEntryDto saveCatToHub(
             @RequestParam @Positive long userId,
+            @RequestHeader(value = "Authorization", required = false) String authorization,
             @Valid @RequestBody SaveVolunteerCatRequest body
     ) {
+        jwtService.requireSelf(authorization, userId);
         return volunteerHubService.saveCatSnapshot(userId, body.catId());
     }
 
     @GetMapping({"/me/saved-cats", "/me/saved-cats/"})
-    public List<VolunteerSavedCatEntryDto> listSavedCats(@RequestParam @Positive long userId) {
+    public List<VolunteerSavedCatEntryDto> listSavedCats(@RequestParam @Positive long userId,
+            @RequestHeader(value = "Authorization", required = false) String authorization
+    ) {
+        jwtService.requireSelf(authorization, userId);
         return volunteerHubService.listSavedCats(userId);
     }
 
     @DeleteMapping("/me/saved-cats/{catId}")
     public ResponseEntity<Void> deleteSavedCat(
             @RequestParam @Positive long userId,
+            @RequestHeader(value = "Authorization", required = false) String authorization,
             @PathVariable @Positive long catId
     ) {
+        jwtService.requireSelf(authorization, userId);
         volunteerHubService.deleteSavedCat(userId, catId);
         return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/me/stats")
-    public VolunteerStatsResponse stats(@RequestParam @Positive long userId) {
+    public VolunteerStatsResponse stats(@RequestParam @Positive long userId,
+            @RequestHeader(value = "Authorization", required = false) String authorization
+    ) {
+        jwtService.requireSelf(authorization, userId);
         return volunteerHubService.getStatsOnly(userId);
     }
 
     @GetMapping("/me/latest-cat")
-    public ResponseEntity<VolunteerLatestCatResponse> latestCat(@RequestParam @Positive long userId) {
+    public ResponseEntity<VolunteerLatestCatResponse> latestCat(@RequestParam @Positive long userId,
+            @RequestHeader(value = "Authorization", required = false) String authorization
+    ) {
+        jwtService.requireSelf(authorization, userId);
         Optional<VolunteerLatestCatResponse> row = volunteerHubService.latestUploadedCat(userId);
         return row.map(ResponseEntity::ok).orElseGet(() -> ResponseEntity.notFound().build());
     }
@@ -143,8 +166,10 @@ public class VolunteerHubController {
     @GetMapping("/me/nearby-help-cats")
     public List<NearbyHelpCatDto> nearbyHelpCats(
             @RequestParam @Positive long userId,
+            @RequestHeader(value = "Authorization", required = false) String authorization,
             HttpServletRequest request
     ) {
+        jwtService.requireSelf(authorization, userId);
         return dataMaskingService.maskNearbyCats(
                 volunteerHubService.nearbyCatsNeedingHelp(userId),
                 dataAccessResolver.resolve(request)
@@ -154,13 +179,18 @@ public class VolunteerHubController {
     @PostMapping("/me/feeding-checkins")
     public FeedingCheckInResponse feedingCheckIn(
             @RequestParam @Positive long userId,
+            @RequestHeader(value = "Authorization", required = false) String authorization,
             @Valid @RequestBody FeedingCheckInRequest body
     ) {
+        jwtService.requireSelf(authorization, userId);
         return volunteerHubService.feedingCheckIn(userId, body);
     }
 
     @GetMapping("/me/badges")
-    public List<VolunteerBadgeDto> badges(@RequestParam @Positive long userId) {
+    public List<VolunteerBadgeDto> badges(@RequestParam @Positive long userId,
+            @RequestHeader(value = "Authorization", required = false) String authorization
+    ) {
+        jwtService.requireSelf(authorization, userId);
         return volunteerHubService.listBadges(userId);
     }
 
@@ -177,49 +207,5 @@ public class VolunteerHubController {
             @RequestParam(required = false) Long userId
     ) {
         return volunteerHubService.buildCatShareStory(catId, userId);
-    }
-
-    private long parseUserIdFromToken(String authorization) {
-        String raw = authorization == null ? "" : authorization.trim();
-        if (raw.isBlank() || !raw.toLowerCase().startsWith("bearer ")) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "missing bearer token");
-        }
-        String token = raw.substring(7).trim();
-        if (token.startsWith("cg_")) {
-            String[] parts = token.split("_");
-            if (parts.length < 3) {
-                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "invalid token format");
-            }
-            try {
-                return Long.parseLong(parts[1]);
-            } catch (NumberFormatException ex) {
-                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "invalid token user id");
-            }
-        }
-        if (token.matches("^[1-9]\\d*$")) {
-            return Long.parseLong(token);
-        }
-        try {
-            String[] jwtParts = token.split("\\.");
-            if (jwtParts.length >= 2) {
-                byte[] decoded = Base64.getUrlDecoder().decode(jwtParts[1]);
-                JsonNode payload = OBJECT_MAPPER.readTree(decoded);
-                if (payload.hasNonNull("userId")) {
-                    return payload.get("userId").asLong();
-                }
-                if (payload.hasNonNull("uid")) {
-                    return payload.get("uid").asLong();
-                }
-                if (payload.hasNonNull("sub")) {
-                    String sub = payload.get("sub").asText();
-                    if (sub != null && sub.matches("^[1-9]\\d*$")) {
-                        return Long.parseLong(sub);
-                    }
-                }
-            }
-        } catch (Exception _e) {
-            // ignore and throw below
-        }
-        throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "invalid token");
     }
 }

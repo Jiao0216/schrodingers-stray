@@ -64,6 +64,7 @@ class CatIdentityServiceTest {
         List<UniqueCatDto> cats = CatIdentityService.group(rows).stream().map(CatIdentityService::toUniqueCat).toList();
         assertThat(cats).hasSize(2);
         assertThat(cats.get(0).catId()).isEqualTo(7L);
+        assertThat(cats.get(0).catIds()).containsExactly(7L);
         assertThat(cats.get(0).recordCount()).isEqualTo(2);
         assertThat(cats.get(0).sterilization()).isEqualTo("LIKELY_INTACT");
         assertThat(cats.get(1).key()).isEqualTo(a.toString());
@@ -143,6 +144,26 @@ class CatIdentityServiceTest {
         assertThat(cats.get(1).catId()).isEqualTo(cat1);
         assertThat(cats.get(1).key()).isEqualTo(a1.toString());
         assertThat(assessments.findById(a5).orElseThrow().getIdentityClusterId()).isEqualTo(a1);
+    }
+
+    @Test
+    void mergedCatIsNeverEarTippedButNotSterilized() {
+        long older = cat(t0);
+        long newer = cat(t0.plusSeconds(10));
+        jdbc.update("UPDATE cats SET sterilization_status = 'NOT_STERILIZED', ear_tipped = false WHERE id = ?", older);
+        jdbc.update("UPDATE cats SET sterilization_status = 'LIKELY_STERILIZED', ear_tipped = true WHERE id = ?", newer);
+        UUID a1 = assessment(sighting(older, null, t0, 37.3), t0);
+        UUID a2 = assessment(sighting(newer, null, t0.plusSeconds(10), 37.3), t0.plusSeconds(10));
+
+        service.merge(List.of(a1, a2));
+
+        Map<String, Object> merged = jdbc.queryForMap(
+                "SELECT sterilization_status, ear_tipped FROM cats WHERE id = ?", older);
+        assertThat(merged.get("sterilization_status")).isEqualTo("LIKELY_STERILIZED");
+        assertThat(merged.get("ear_tipped")).isEqualTo(true);
+        assertThat(CatIdentityService.mergedSterilization(
+                Map.of("sterilization_status", "UNKNOWN", "ear_tipped", false),
+                Map.of("sterilization_status", "NOT_STERILIZED", "ear_tipped", false))).isEqualTo("NOT_STERILIZED");
     }
 
     @Test

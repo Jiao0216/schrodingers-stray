@@ -30,13 +30,16 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final StringRedisTemplate redisTemplate;
     private final AuthMailService authMailService;
+    private final JwtService jwtService;
 
     public AuthService(
             UserJpaRepository userJpaRepository,
             PasswordEncoder passwordEncoder,
             StringRedisTemplate redisTemplate,
-            AuthMailService authMailService
+            AuthMailService authMailService,
+            JwtService jwtService
     ) {
+        this.jwtService = jwtService;
         this.userJpaRepository = userJpaRepository;
         this.passwordEncoder = passwordEncoder;
         this.redisTemplate = redisTemplate;
@@ -67,7 +70,7 @@ public class AuthService {
         u.setVolunteerPoints(0);
         u.setNotifyNearbyEnabled(true);
         userJpaRepository.save(u);
-        return new AuthUserResponse(u.getId(), u.getEmail(), u.getDisplayName());
+        return withToken(u);
     }
 
     public AuthUserResponse login(AuthLoginRequest req) {
@@ -78,7 +81,20 @@ public class AuthService {
         if (hash == null || hash.isBlank() || !passwordEncoder.matches(req.password(), hash)) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "invalid credentials");
         }
-        return new AuthUserResponse(u.getId(), u.getEmail(), u.getDisplayName());
+        return withToken(u);
+    }
+
+    /** The user a valid token belongs to (401 if the token is bad or the user no longer exists). */
+    public AuthUserResponse me(String authorizationHeader) {
+        long id = jwtService.requireUserId(authorizationHeader);
+        UserEntity u = userJpaRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Please log in again."));
+        return new AuthUserResponse(u.getId(), u.getEmail(), u.getDisplayName(), null, null);
+    }
+
+    private AuthUserResponse withToken(UserEntity u) {
+        JwtService.Issued t = jwtService.issue(u.getId(), u.getEmail());
+        return new AuthUserResponse(u.getId(), u.getEmail(), u.getDisplayName(), t.token(), t.expiresAt().toEpochMilli());
     }
 
     public boolean emailExists(String emailRaw) {

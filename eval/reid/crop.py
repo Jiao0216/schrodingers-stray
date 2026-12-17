@@ -7,7 +7,8 @@ instead of re-detecting every epoch. Run it for the training list and for the ev
     embedding-service/.venv/bin/python eval/reid/crop.py eval/reid/data/train_cats.csv eval/reid/data/crops/train
     embedding-service/.venv/bin/python eval/reid/crop.py eval/cats.csv eval/reid/data/crops/eval
 
-Each output folder gets a ``crops.csv`` (``image,cat_id``) next to the JPEGs. Re-running skips existing crops,
+Each output folder gets a ``crops.csv`` (``image,cat_id,detected``) next to the JPEGs; ``detected`` is 0 when
+no cat was found and the whole photo was kept, and blank for crops made by an earlier run. Re-running skips existing crops,
 so an interrupted run can simply be started again.
 """
 
@@ -39,12 +40,14 @@ def main() -> None:
     for i, r in enumerate(rows, 1):
         src = (args.csv.parent / r["image"].strip()).resolve()
         dst = args.out_dir / f"{hashlib.sha1(str(src).encode()).hexdigest()[:16]}.jpg"
+        detected = ""
         if not dst.exists():
             crops, fb = baseline.prepare([src], "cat")
             crops[0].resize((SIDE, SIDE)).save(dst, quality=92)
             fallbacks += fb
+            detected = "0" if fb else "1"
             done += 1
-        out_rows.append((dst.name, r["cat_id"].strip()))
+        out_rows.append((dst.name, r["cat_id"].strip(), detected))
         if i % 200 == 0 or i == len(rows):
             rate = done / max(1e-6, time.time() - start)
             left = (len(rows) - i) / rate / 60 if rate else 0
@@ -52,7 +55,7 @@ def main() -> None:
 
     with (args.out_dir / "crops.csv").open("w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
-        w.writerow(["image", "cat_id"])
+        w.writerow(["image", "cat_id", "detected"])
         w.writerows(out_rows)
     print(f"{len(out_rows)} crops ({done} new, {fallbacks} without a detected cat) -> {args.out_dir / 'crops.csv'}")
 
